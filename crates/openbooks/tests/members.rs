@@ -3,10 +3,12 @@ use std::time::Duration;
 
 use openbooks::testing::TestHost;
 use openbooks::{
-    Account, AuditRow, BOOKS, DimensionValue, Error, Filter, Host, Member, Openbooks, Operation, Record, Scope,
+    Account, AuditRow, BOOKS, Book, DimensionValue, Error, Filter, Host, Member, Openbooks, Operation, Record, Scope,
     SignedIn, Terms, Via,
 };
-use openbooks_core::{AccountType, Currency, Date, Email, OrgId, Origin, ProjectId, Refusal, Role, UserId, Word};
+use openbooks_core::{
+    AccountType, BookKind, Currency, Date, Email, OrgId, Origin, ProjectId, Refusal, Role, UserId, Word,
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
@@ -77,7 +79,7 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
     let words = [
         [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
         &chart,
-        &[read, approve, read],
+        &[read, approve, read, approve, read, approve, approve, read],
     ]
     .concat();
     assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
@@ -374,6 +376,43 @@ async fn dimensions(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> 
                 Some(json!({"code": "NET", "name": "Net", "days": 30, "active": true})),
             )
         }
+        _ => return numbering(books, org, op).await,
+    };
+    Ok((record.to_owned(), before, after))
+}
+
+fn sales(code: &str) -> Value {
+    json!({"kind": "sales", "code": code, "position": 5, "name": "Sales"})
+}
+
+fn credit_notes(year_offset: u16) -> Value {
+    json!({"code": "CN", "book": "sales", "document": "credit_note", "year_offset": year_offset})
+}
+
+async fn numbering(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> Res<Seen> {
+    let text = str::to_owned;
+    let (record, before, after) = match op.name() {
+        "book.save" => {
+            let renamed = Book {
+                kind: BookKind::Sales,
+                code: text("SL"),
+                order: 5,
+                name: text("Sales"),
+            };
+            books.save_book(org, renamed).await?;
+            ("book:sales", Some(sales("AR")), Some(sales("SL")))
+        }
+        "series.add" => {
+            let (code, document) = (text("CN"), text("credit_note"));
+            books
+                .add_series(org, code, document, Some(BookKind::Sales), 0, None)
+                .await?;
+            ("series:CN", None, Some(credit_notes(0)))
+        }
+        "series.offset" => {
+            books.set_year_offset(org, text("CN"), 543).await?;
+            ("series:CN", Some(credit_notes(0)), Some(credit_notes(543)))
+        }
         other => return Err(format!("{other} is a declared write this walk does not call").into()),
     };
     Ok((record.to_owned(), before, after))
@@ -405,7 +444,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
     let writes: Vec<&Operation> = BOOKS.operations.iter().filter(|op| !op.is_read()).collect();
-    assert_eq!(writes.len(), 12);
+    assert_eq!(writes.len(), 15);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();
         let (record, before, after) = call(&books, org, op).await?;
@@ -436,7 +475,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
     let joined = rows.last().ok_or("no row")?;
     assert_eq!(
         (rows.len(), joined.action.as_str(), joined.user.get()),
-        (15, "member.join", 5)
+        (18, "member.join", 5)
     );
     let tied = |user| json!({"email": "joe@example.com", "user_id": user, "role": "staff", "removed": false});
     assert_eq!(
