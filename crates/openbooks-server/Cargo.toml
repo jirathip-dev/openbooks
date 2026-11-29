@@ -9,6 +9,6 @@ repository.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
-blocks = { git = "https://github.com/jirathip-dev/blocks", rev = "b1a9c9916efc5144a791aaca50d401c077a27501" }
+[dependencies]
+blocks = { version = "0.1.0", git = "https://github.com/jirathip-dev/blocks", rev = "b1a9c9916efc5144a791aaca50d401c077a27501" }
 serde_json = "1"
