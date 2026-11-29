@@ -1,6 +1,6 @@
 use openbooks::testing::TestHost;
-use openbooks::{Account, DimensionValue, Item, Openbooks, Operation, Terms, Unit};
-use openbooks_core::{AccountType, Date, Email, ItemKind, OrgId, Role};
+use openbooks::{Account, Book, DimensionValue, Item, Openbooks, Operation, Terms, Unit};
+use openbooks_core::{AccountType, BookKind, Date, Email, ItemKind, OrgId, Role};
 use serde_json::{Value, json};
 
 use crate::Res;
@@ -155,6 +155,43 @@ async fn catalogue(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> R
         "item.sync" => {
             books.sync_item(org, text("sku-9"), widget("W9")).await?;
             ("item:host:sku-9", None, Some(item_json("W9", &json!("sku-9"))))
+        }
+        _ => return numbering(books, org, op).await,
+    };
+    Ok((record.to_owned(), before, after))
+}
+
+fn sales(code: &str) -> Value {
+    json!({"kind": "sales", "code": code, "position": 5, "name": "Sales"})
+}
+
+fn credit_notes(year_offset: u16) -> Value {
+    json!({"code": "CN", "book": "sales", "document": "credit_note", "year_offset": year_offset})
+}
+
+async fn numbering(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> Res<Seen> {
+    let text = str::to_owned;
+    let (record, before, after) = match op.name() {
+        "book.save" => {
+            let renamed = Book {
+                kind: BookKind::Sales,
+                code: text("SL"),
+                order: 5,
+                name: text("Sales"),
+            };
+            books.save_book(org, renamed).await?;
+            ("book:sales", Some(sales("AR")), Some(sales("SL")))
+        }
+        "series.add" => {
+            let (code, document) = (text("CN"), text("credit_note"));
+            books
+                .add_series(org, code, document, Some(BookKind::Sales), 0, None)
+                .await?;
+            ("series:CN", None, Some(credit_notes(0)))
+        }
+        "series.offset" => {
+            books.set_year_offset(org, text("CN"), 543).await?;
+            ("series:CN", Some(credit_notes(0)), Some(credit_notes(543)))
         }
         other => return Err(format!("{other} is a declared write this walk does not call").into()),
     };

@@ -140,6 +140,40 @@ const MEMBERS: &str = "/paths/~1books~1{org}~1members/get";
 const MEMBER: &str =
     "/paths/~1books~1{org}~1members/get/responses/200/content/application~1json/schema/properties/items/items";
 
+const DECLARED: [(&str, &str, bool); 31] = [
+    ("account.require", "approve", false),
+    ("account.role", "approve", false),
+    ("account.save", "approve", false),
+    ("account_roles", "read", true),
+    ("accounts", "read", true),
+    ("audit", "approve", false),
+    ("book.save", "approve", false),
+    ("books", "read", true),
+    ("dimension.add", "approve", false),
+    ("dimension.remove", "approve", false),
+    ("dimension.rename", "approve", false),
+    ("dimension_value.save", "approve", false),
+    ("dimension_value.sync", "approve", false),
+    ("dimension_values", "read", true),
+    ("dimensions", "read", true),
+    ("item.save", "approve", false),
+    ("item.sync", "approve", false),
+    ("items", "read", true),
+    ("member.add", "own", false),
+    ("member.remove", "own", false),
+    ("member.role", "own", false),
+    ("members", "read", true),
+    ("series", "read", true),
+    ("series.add", "approve", false),
+    ("series.offset", "approve", false),
+    ("terms", "read", true),
+    ("terms.save", "approve", false),
+    ("tool.call", "read", false),
+    ("tools", "read", false),
+    ("unit.save", "approve", false),
+    ("units", "read", true),
+];
+
 #[test]
 fn the_books_document_passes_the_shape_check_and_is_the_one_under_surface() -> Res<()> {
     let doc = books()?;
@@ -159,37 +193,7 @@ fn the_books_document_passes_the_shape_check_and_is_the_one_under_surface() -> R
             )
         })
         .collect();
-    assert_eq!(
-        declared,
-        [
-            ("account.require", "approve", false),
-            ("account.role", "approve", false),
-            ("account.save", "approve", false),
-            ("account_roles", "read", true),
-            ("accounts", "read", true),
-            ("audit", "approve", false),
-            ("dimension.add", "approve", false),
-            ("dimension.remove", "approve", false),
-            ("dimension.rename", "approve", false),
-            ("dimension_value.save", "approve", false),
-            ("dimension_value.sync", "approve", false),
-            ("dimension_values", "read", true),
-            ("dimensions", "read", true),
-            ("item.save", "approve", false),
-            ("item.sync", "approve", false),
-            ("items", "read", true),
-            ("member.add", "own", false),
-            ("member.remove", "own", false),
-            ("member.role", "own", false),
-            ("members", "read", true),
-            ("terms", "read", true),
-            ("terms.save", "approve", false),
-            ("tool.call", "read", false),
-            ("tools", "read", false),
-            ("unit.save", "approve", false),
-            ("units", "read", true)
-        ]
-    );
+    assert_eq!(declared, DECLARED);
     let surface = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../surface/books.openapi.json");
     let written = fs::read_to_string(&surface).unwrap_or_default();
     if written != BOOKS.openapi() {

@@ -78,7 +78,9 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
     let words = [
         [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
         &chart,
-        &[read, approve, read, approve, read, approve, approve, read, read],
+        &[
+            read, approve, read, approve, read, approve, approve, read, approve, read, approve, approve, read, read,
+        ],
     ]
     .concat();
     assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
@@ -269,7 +271,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         .iter()
         .filter(|op| !op.is_read() && op.name() != "tool.call")
         .collect();
-    assert_eq!(writes.len(), 15);
+    assert_eq!(writes.len(), 18);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();
         let (record, before, after) = call(&books, org, op).await?;
@@ -300,7 +302,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
     let joined = rows.last().ok_or("no row")?;
     assert_eq!(
         (rows.len(), joined.action.as_str(), joined.user.get()),
-        (18, "member.join", 5)
+        (21, "member.join", 5)
     );
     let tied = |user| json!({"email": "joe@example.com", "user_id": user, "role": "staff", "removed": false});
     assert_eq!(
