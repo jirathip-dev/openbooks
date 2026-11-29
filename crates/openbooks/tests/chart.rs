@@ -1,28 +1,12 @@
-use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Account, Dimension, DimensionValue, Error, Openbooks, RoleAccount, Rule, SignedIn, Terms};
-use openbooks_core::{AccountType, Currency, Date, Email, IdempotencyKey, OrgId, Role, UserId, Word};
+use openbooks::testing::TestHost;
+use openbooks::{Account, Dimension, DimensionValue, Error, Openbooks, RoleAccount, Rule, Terms};
+use openbooks_core::{AccountType, Currency, Date, Email, IdempotencyKey, OrgId, Role, Word};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query, query_scalar};
 
 mod common;
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
-fn person(user: i64, address: &str) -> Res<SignedIn> {
-    Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
-}
-
-async fn books(pool: &PgPool, pack: &str) -> Res<(Openbooks<TestHost>, OrgId)> {
-    let books = Openbooks::new(TestHost::new(pool.clone()))
-        .pack(TestPack::default())
-        .build();
-    books.migrate(pool).await?;
-    books.host().sign_in(person(1, "ann@example.com")?);
-    let org = books
-        .create_company("Acme", Currency::new("XTS", 2)?, pack, None)
-        .await?;
-    Ok((books, org))
-}
+use common::{Res, books, person};
 
 fn account(code: &str, account_type: AccountType, parent: Option<&str>) -> Account {
     Account {

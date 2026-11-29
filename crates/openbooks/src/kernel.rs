@@ -18,6 +18,7 @@ pub(crate) const PAGE: u16 = 100;
 impl Rule {
     pub const NO_SUCH_ACCOUNT: Self = Self::new("the chart has no account {}");
     pub const SYNCED: Self = Self::new("{} is kept in step by the host: it is read-only here");
+    pub const CODE_TAKEN: Self = Self::new("another one has the code {} already");
 }
 
 /// The books, embedded in a host.
@@ -105,12 +106,8 @@ impl<H: Host + 'static> Openbooks<H> {
         key: Option<IdempotencyKey>,
     ) -> Result<OrgId, Error> {
         let call = self.call()?;
-        let pack = self
-            .packs
-            .get(pack)
-            .ok_or_else(|| Error::NoSuchPack(pack.to_owned()))?
-            .name();
-        let (name, request) = (name.to_owned(), format!("company.create {base} {pack} {name}"));
+        let pack = Arc::clone(self.packs.get(pack).ok_or_else(|| Error::NoSuchPack(pack.to_owned()))?);
+        let (name, request) = (name.to_owned(), format!("company.create {base} {} {name}", pack.name()));
         let org = self
             .host
             .transact(move |db| {
@@ -118,7 +115,10 @@ impl<H: Host + 'static> Openbooks<H> {
                     if let Some(org) = call.replay(db, key.as_ref(), &request).await? {
                         return Ok(org);
                     }
-                    let org = org::create_org(db, &name, base, pack).await?;
+                    let org = org::create_org(db, &name, base, pack.name()).await?;
+                    for area in BOOKS.areas {
+                        area.open_for(db, org, pack.as_ref()).await?;
+                    }
                     members::add(db, org, &call.signed.email, Role::Owner).await?;
                     members::tie(db, org, &call.signed.email, call.signed.user).await?;
                     call.record(db, org, "company.create", &name, &org::record(), None)

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 mod common;
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+use common::Res;
 
 const WORDS: [&str; 5] = ["read", "reports", "draft", "approve", "own"];
 

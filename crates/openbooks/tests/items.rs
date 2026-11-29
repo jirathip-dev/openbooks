@@ -6,7 +6,7 @@ use sqlx::{PgPool, query, query_scalar};
 
 mod common;
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+use common::Res;
 
 fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
@@ -209,6 +209,35 @@ async fn a_synced_item_is_read_only_by_hand_and_keeps_its_kind_once_posted(pool:
     let retyped = sync("S9A", ItemKind::Service).await;
     assert!(common::broke(&retyped, Rule::ITEM_POSTED, Some("S9A")), "{retyped:?}");
     assert_eq!(before.iter().filter(|r| *r == "item:host:sku-9").count(), 2);
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_synced_item_cannot_take_another_items_code(pool: PgPool) -> Res<()> {
+    let (books, org) = open(&pool, "test").await?;
+    books.save_item(org, item("H1", ItemKind::Stock, "EA")).await?;
+    books
+        .sync_item(org, "sku-1".to_owned(), item("S1", ItemKind::Stock, "EA"))
+        .await?;
+    let before = audits(&pool, org).await?;
+    for (host_ref, code) in [("sku-2", "H1"), ("sku-2", "S1"), ("sku-1", "H1")] {
+        let taken = books
+            .sync_item(org, host_ref.to_owned(), item(code, ItemKind::Service, "EA"))
+            .await;
+        assert!(common::broke(&taken, Rule::CODE_TAKEN, Some(code)), "{taken:?}");
+    }
+    assert_eq!(audits(&pool, org).await?, before);
+    let kinds: Vec<_> = books
+        .items(org, None)
+        .await?
+        .items
+        .into_iter()
+        .map(|i| (i.code, i.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("H1".to_owned(), ItemKind::Stock), ("S1".to_owned(), ItemKind::Stock)]
+    );
     Ok(())
 }
 

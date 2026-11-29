@@ -150,6 +150,10 @@ impl<H: Host + 'static> Openbooks<H> {
         };
         self.write(org, SYNC_ITEM, record, detail, None, move |db| {
             Box::pin(async move {
+                let taken = items::item_by_code(db, org, &item.code).await?;
+                if taken.is_some_and(|other| other.host_ref.as_ref() != Some(&host_ref)) {
+                    return Err(Rule::CODE_TAKEN.broken_by(item.code));
+                }
                 let old = items::item_by_host_ref(db, org, &host_ref).await?;
                 check_item(&packs, db, org, &item).await?;
                 keep_kind_and_unit(db, org, old, &item).await?;

@@ -6,11 +6,9 @@ use openbooks_core::{OrgId, Refusal, Role, UserId, Word};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
 mod common;
 
-use common::{books, email, person};
+use common::{Res, books, email, person};
 
 async fn log(books: &Openbooks<TestHost>, org: OrgId, filter: Filter) -> Res<Vec<AuditRow>> {
     Ok(books.audit(org, filter, None).await?.items)
@@ -22,7 +20,7 @@ fn json(text: Option<&String>) -> Res<Option<Value>> {
 
 #[sqlx::test(migrations = false)]
 async fn the_kernel_records_the_company_it_opens_and_a_members_first_sign_in(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     let [opened] = log(&books, org, Filter::default())
         .await?
         .try_into()
@@ -59,7 +57,7 @@ async fn the_kernel_records_the_company_it_opens_and_a_members_first_sign_in(poo
 
 #[sqlx::test(migrations = false)]
 async fn the_database_refuses_any_change_to_an_audit_row_or_its_removal(pool: PgPool) -> Res<()> {
-    let _books = books(pool.clone()).await?;
+    let _books = books(&pool, "none").await?;
     for sql in [
         "UPDATE ledger.audit SET detail = 'nothing happened'",
         "DELETE FROM ledger.event; DELETE FROM ledger.audit",
@@ -80,7 +78,7 @@ async fn the_database_refuses_any_change_to_an_audit_row_or_its_removal(pool: Pg
 
 #[sqlx::test(migrations = false)]
 async fn only_owners_and_accountants_read_the_log_and_never_through_an_assistant(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     for (n, role) in (2..).zip(Role::ALL) {
         let address = format!("member{n}@example.com");
         books.host().sign_in(person(1, "ann@example.com")?);
@@ -110,7 +108,7 @@ async fn only_owners_and_accountants_read_the_log_and_never_through_an_assistant
 
 #[sqlx::test(migrations = false)]
 async fn the_log_filters_by_record_person_and_kind_and_names_the_way_each_change_came(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     books
         .add_member(org, email("bob@example.com")?, Role::Owner, None)
         .await?;
@@ -171,7 +169,7 @@ async fn the_log_filters_by_record_person_and_kind_and_names_the_way_each_change
 
 #[sqlx::test(migrations = false)]
 async fn the_log_keeps_the_changes_in_a_time_span_and_goes_on_from_a_cursor(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     books
         .add_member(org, email("bob@example.com")?, Role::Owner, None)
         .await?;

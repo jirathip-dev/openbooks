@@ -1,7 +1,8 @@
-use openbooks_core::Word;
 pub use openbooks_core::{Field, JsonType, Never, Page, Scalar, Schema, Shape};
+use openbooks_core::{OrgId, Word};
+use sqlx::PgConnection;
 
-use crate::{Ask, Error, Reply, Serve, Work};
+use crate::{Ask, Error, Pack, Reply, Serve, Work};
 
 /// How an operation reaches its callers: a read or a write offered as a tool, or a read or a write closed to tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,21 +93,34 @@ impl Operation {
     }
 }
 
-/// One area of a mount: its operations and the function that answers those offered as tools.
+/// One area of a mount: its operations, the function that answers its tools and what it sets up when a company opens.
 #[derive(Debug, Clone, Copy)]
 pub struct Area {
     name: &'static str,
     operations: &'static [Operation],
     serve: Serve,
+    open: Option<Open>,
 }
 
+/// What an area sets up for a new company, in the transaction that opens it.
+pub type Open = for<'c> fn(&'c mut PgConnection, OrgId, &'c dyn Pack) -> Work<'c, ()>;
+
 impl Area {
-    /// An area with these operations and no tool to answer.
+    /// An area with these operations, no tool to answer and nothing to set up.
     pub const fn of(operations: &'static [Operation]) -> Self {
         Self {
             name: "",
             operations,
             serve: no_tool,
+            open: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn open(self, open: Open) -> Self {
+        Self {
+            open: Some(open),
+            ..self
         }
     }
 
@@ -130,6 +144,13 @@ impl Area {
 
     pub(crate) fn answers(&self) -> Serve {
         self.serve
+    }
+
+    pub(crate) async fn open_for(&self, db: &mut PgConnection, org: OrgId, pack: &dyn Pack) -> Result<(), Error> {
+        match self.open {
+            Some(open) => open(db, org, pack).await,
+            None => Ok(()),
+        }
     }
 }
 

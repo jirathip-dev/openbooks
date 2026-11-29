@@ -5,11 +5,9 @@ use openbooks::{Error, Member, Openbooks, Scope, SignedIn, Via};
 use openbooks_core::{Currency, Origin, ProjectId, Role, UserId, Word};
 use sqlx::{PgPool, query_scalar};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
 mod common;
 
-use common::{audits, books, email, person};
+use common::{Res, audits, books, email, person};
 
 async fn rows(pool: &PgPool, table: &str) -> Res<i64> {
     Ok(query_scalar(&format!("SELECT count(*) FROM ledger.{table}"))
@@ -46,7 +44,7 @@ async fn a_write_under_a_host_that_rolls_back_leaves_no_row(pool: PgPool) -> Res
 
 #[sqlx::test(migrations = false)]
 async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_words_allow(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     for (n, role) in (2..).zip(Role::ALL) {
         let address = format!("member{n}@example.com");
         books.host().sign_in(person(1, "ann@example.com")?);
@@ -69,7 +67,7 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
 
 #[sqlx::test(migrations = false)]
 async fn a_host_narrows_an_owner_as_an_assistant_or_to_projects_and_never_widens_a_viewer(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     let ann = person(1, "ann@example.com")?;
     let projects = Scope::Projects(BTreeSet::from([ProjectId::new(7)?]));
     for narrowed in [
@@ -107,7 +105,7 @@ async fn a_host_narrows_an_owner_as_an_assistant_or_to_projects_and_never_widens
 
 #[sqlx::test(migrations = false)]
 async fn a_signed_in_person_who_is_no_member_is_refused_by_name(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     books.host().sign_in(person(9, "mallory@example.com")?);
     let refused = books.members(org, None).await.map(drop).map_err(|e| e.to_string());
     assert_eq!(
@@ -124,7 +122,7 @@ async fn a_signed_in_person_who_is_no_member_is_refused_by_name(pool: PgPool) ->
 
 #[sqlx::test(migrations = false)]
 async fn a_member_added_by_email_is_tied_to_their_user_id_at_first_sign_in(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool.clone()).await?;
+    let (books, org) = books(&pool, "none").await?;
     books
         .add_member(org, email("Bob@Example.com")?, Role::Staff, None)
         .await?;

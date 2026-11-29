@@ -8,7 +8,7 @@ use sqlx::{PgConnection, PgPool, query_as, query_scalar};
 
 mod common;
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+use common::Res;
 
 #[derive(Default)]
 struct Seen {

@@ -1,12 +1,12 @@
 #![allow(dead_code, reason = "each test file uses some of these")]
 
-use openbooks::testing::TestHost;
+use openbooks::testing::{TestHost, TestPack};
 use openbooks::{Area, BOOKS, Error, Filter, Openbooks, Operation, Rule, SignedIn};
 use openbooks_core::{Currency, Email, OrgId, UserId};
 use serde_json::Value;
 use sqlx::{PgPool, query_scalar};
 
-use crate::Res;
+pub type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// An address, or the refusal it gets.
 pub fn email(text: &str) -> Res<Email> {
@@ -18,13 +18,15 @@ pub fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, email(address)?))
 }
 
-/// A company, Acme, opened by ann@example.com under no pack.
-pub async fn books(pool: PgPool) -> Res<(Openbooks<TestHost>, OrgId)> {
-    openbooks_db::schema::migrate(&pool).await?;
-    let books = Openbooks::new(TestHost::new(pool)).build();
+/// A company, Acme, opened by ann@example.com under the pack named, with the test pack offered.
+pub async fn books(pool: &PgPool, pack: &str) -> Res<(Openbooks<TestHost>, OrgId)> {
+    let books = Openbooks::new(TestHost::new(pool.clone()))
+        .pack(TestPack::default())
+        .build();
+    books.migrate(pool).await?;
     books.host().sign_in(person(1, "ann@example.com")?);
     let org = books
-        .create_company("Acme", Currency::new("XTS", 2)?, "none", None)
+        .create_company("Acme", Currency::new("XTS", 2)?, pack, None)
         .await?;
     Ok((books, org))
 }

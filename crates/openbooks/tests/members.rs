@@ -3,17 +3,15 @@ use openbooks_core::Role;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
 mod common;
 
-use common::{audits, books, email, person};
+use common::{Res, audits, books, email, person};
 
 use common::Log;
 
 #[sqlx::test(migrations = false)]
 async fn the_last_owner_cannot_be_removed_or_lowered(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool.clone()).await?;
+    let (books, org) = books(&pool, "none").await?;
     let (ann, bob) = (email("ann@example.com")?, email("bob@example.com")?);
     let lowered = books.change_role(org, ann.clone(), Role::Accountant).await;
     assert!(common::broke(&lowered, Rule::LAST_OWNER, None), "{lowered:?}");
@@ -49,7 +47,7 @@ async fn the_last_owner_cannot_be_removed_or_lowered(pool: PgPool) -> Res<()> {
 
 #[sqlx::test(migrations = false)]
 async fn members_come_a_page_at_a_time_and_the_cursor_reaches_the_last(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     for n in 0..100 {
         books
             .add_member(org, email(&format!("m{n:03}@example.com"))?, Role::Viewer, None)
@@ -73,7 +71,7 @@ fn wes(role: &str, removed: bool) -> Value {
 
 #[sqlx::test(migrations = false)]
 async fn every_member_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
-    let (books, org) = books(pool).await?;
+    let (books, org) = books(&pool, "none").await?;
     for op in common::writes("members") {
         let log = Log::mark(&books, org).await?;
         let wes_address = email("wes@example.com")?;
