@@ -22,4 +22,4 @@ CREATE TABLE ledger.contact (
         AND tax_id IS NULL AND branch IS NULL AND bank_account IS NULL))
 );
 
-INSERT INTO openbooks.schema_version (version) VALUES (8);
+INSERT INTO openbooks.schema_version (version) VALUES (16);

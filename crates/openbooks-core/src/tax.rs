@@ -1,5 +1,9 @@
 use crate::{Currency, Date, Money, Rate, Refusal};
 
+impl Refusal {
+    pub const UNKNOWN_TAX_CODE: Self = Self::Rule("the company's pack has no such tax code here");
+}
+
 /// When a tax falls due: when the document is issued, or when it is settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Due {
@@ -54,7 +58,7 @@ impl Document {
         if codes.all(|c| known.iter().any(|k| k.code == c)) {
             Ok(())
         } else {
-            Err(Refusal::UnknownTaxCode)
+            Err(Refusal::UNKNOWN_TAX_CODE)
         }
     }
 }
@@ -110,7 +114,7 @@ impl TaxPack for NoTax {
         if withheld.is_empty() {
             self.document_tax(settled)
         } else {
-            Err(Refusal::UnknownTaxCode)
+            Err(Refusal::UNKNOWN_TAX_CODE)
         }
     }
 

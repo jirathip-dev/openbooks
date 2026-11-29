@@ -1,0 +1,334 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "openbooks books",
+    "version": "1",
+    "description": "The operations mounted under books."
+  },
+  "paths": {
+    "/books/{org}/trial_balance": {
+      "get": {
+        "operationId": "trial_balance",
+        "description": "The trial balance in base currency: each account's opening, debits, credits and closing for a period, or its balance as at a day.",
+        "x-openbooks-word": "reports",
+        "x-openbooks-tool": true,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The period's first day; absent, the balance as at `to`, with nothing opening.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "The period's last day; absent, every posted entry.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "accounts",
+                    "totals"
+                  ],
+                  "properties": {
+                    "accounts": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "x-openbooks-page": true,
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "account",
+                              "name",
+                              "account_type",
+                              "opening",
+                              "debit",
+                              "credit",
+                              "closing"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string",
+                                "description": "The account's code."
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "The account's name."
+                              },
+                              "account_type": {
+                                "type": "string",
+                                "enum": [
+                                  "asset",
+                                  "liability",
+                                  "equity",
+                                  "income",
+                                  "expense"
+                                ],
+                                "description": "What the account holds."
+                              },
+                              "opening": {
+                                "type": "integer",
+                                "format": "int64",
+                                "description": "Its balance before the period's first day in minor units of the base currency, a debit above zero."
+                              },
+                              "debit": {
+                                "type": "integer",
+                                "format": "int64",
+                                "description": "The sum of its debits in the period."
+                              },
+                              "credit": {
+                                "type": "integer",
+                                "format": "int64",
+                                "description": "The sum of its credits in the period, below zero."
+                              },
+                              "closing": {
+                                "type": "integer",
+                                "format": "int64",
+                                "description": "Its balance at the period's end."
+                              }
+                            }
+                          },
+                          "description": "This page's items, in order."
+                        },
+                        "next": {
+                          "type": "string",
+                          "description": "The cursor to pass as after for the next page; absent on the last."
+                        }
+                      },
+                      "description": "Each account with a posted line by the period's end, by code, on one page."
+                    },
+                    "totals": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "opening",
+                        "debit",
+                        "credit",
+                        "closing"
+                      ],
+                      "properties": {
+                        "opening": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "The sum of the opening balances: zero."
+                        },
+                        "debit": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "The sum of the period's debits."
+                        },
+                        "credit": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "The sum of the period's credits, the debits' negative."
+                        },
+                        "closing": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "The sum of the closing balances: zero."
+                        }
+                      },
+                      "description": "The totals of each column."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/account_ledger": {
+      "get": {
+        "operationId": "account_ledger",
+        "description": "Lists an account's posted lines dated in a period, a page at a time, with its running balance in base currency and in each line's currency.",
+        "x-openbooks-word": "reports",
+        "x-openbooks-tool": true,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": true,
+            "description": "The account's code.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only lines dated on or after this day; the balances still count the lines before it.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only lines dated on or before this day.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor from the last page's next; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-openbooks-page": true,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "seq",
+                          "date",
+                          "number",
+                          "book",
+                          "memo",
+                          "currency",
+                          "amount",
+                          "base",
+                          "balance",
+                          "currency_balance"
+                        ],
+                        "properties": {
+                          "seq": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1,
+                            "description": "The line's place in the account's ledger, from 1."
+                          },
+                          "date": {
+                            "type": "string",
+                            "format": "date",
+                            "description": "The day its entry is dated."
+                          },
+                          "number": {
+                            "type": "string",
+                            "description": "Its entry's number."
+                          },
+                          "book": {
+                            "type": "string",
+                            "enum": [
+                              "general",
+                              "receipts",
+                              "payments",
+                              "purchases",
+                              "sales"
+                            ],
+                            "description": "The book its entry is in."
+                          },
+                          "memo": {
+                            "type": "string",
+                            "description": "What its entry is for."
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "The code of the currency the amount is in."
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "format": "int64",
+                            "description": "The amount in minor units, a debit above zero and a credit below."
+                          },
+                          "base": {
+                            "type": "integer",
+                            "format": "int64",
+                            "description": "Its value in minor units of the base currency."
+                          },
+                          "balance": {
+                            "type": "integer",
+                            "format": "int64",
+                            "description": "The account's balance in base currency after this line."
+                          },
+                          "currency_balance": {
+                            "type": "integer",
+                            "format": "int64",
+                            "description": "The account's balance in the line's currency after this line, from its lines in that currency."
+                          }
+                        }
+                      },
+                      "description": "This page's items, in order."
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "The cursor to pass as after for the next page; absent on the last."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

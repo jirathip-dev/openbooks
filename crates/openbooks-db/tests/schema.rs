@@ -1,4 +1,4 @@
-use openbooks_db::{SchemaError, check, migrate, migrations};
+use openbooks_db::schema::{SchemaError, check, migrate, migrations};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
@@ -14,7 +14,8 @@ async fn dump(pool: &PgPool) -> Res<String> {
 
 #[sqlx::test(migrations = false)]
 async fn a_fresh_database_replays_to_the_same_dump_twice(pool: PgPool) -> Res<()> {
-    assert!(matches!(check(&pool).await, Err(SchemaError::Missing(v)) if v == [1, 2, 3, 4, 5, 6, 7]));
+    let versions: Vec<i64> = migrations().map(|m| m.version).collect();
+    assert!(matches!(check(&pool).await, Err(SchemaError::Missing(v)) if v == versions));
     migrate(&pool).await?;
     migrate(&pool).await?;
     check(&pool).await?;

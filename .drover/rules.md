@@ -10,5 +10,7 @@
 - don't change a ban or layer in .drover/arch.toml so its fixture in .drover/fixtures/ passes the arch gate (enforced by: test crates/openbooks-server/tests/arch.rs)
 - don't post in a test without checking each sub-ledger it touches against its control account (enforced by: none)
 - don't declare a route without the permission word it needs (enforced by: type `openbooks::Operation`, test crates/openbooks/tests/api.rs)
-- don't write without leaving exactly one audit row (enforced by: none)
+- don't write without leaving exactly one audit row (enforced by: the every-write test in each area's crates/openbooks/tests/<area>.rs, which test crates/openbooks/tests/api.rs requires)
+- don't edit a module list by hand: `sh ci/gen.sh` writes the three lib.rs files and areas.rs (enforced by: arch-check `generated`)
+- don't number a new migration but by its issue, `migrations/<issue>_<name>.sql` with that `schema_version` (enforced by: test crates/openbooks-db/tests/schema.rs fails two files with one number)
 - don't stress the shared host from a lane: no `yes`, `stress` or busy loops, no N parallel copies (enforced by: hook HOST_STRESS)

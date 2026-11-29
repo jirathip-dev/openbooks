@@ -1,26 +1,12 @@
-use openbooks::testing::{TestHost, TestPack};
-use openbooks::{BOOKS, Contact, Error, Identity, Openbooks, SignedIn, Terms};
-use openbooks_core::{ContactKind, Currency, Email, OrgId, Refusal, Role, UserId, Word};
-use serde_json::Value;
+mod common;
+
+use openbooks::testing::TestHost;
+use openbooks::{BOOKS, Contact, Error, Identity, Openbooks, Rule, Terms};
+use openbooks_core::{ContactKind, Email, OrgId, Refusal, Role, Word};
+use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
-fn person(user: i64, address: &str) -> Res<SignedIn> {
-    Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
-}
-
-async fn books(pool: &PgPool) -> Res<(Openbooks<TestHost>, OrgId)> {
-    let books = Openbooks::new(TestHost::new(pool.clone()))
-        .pack(TestPack::default())
-        .build();
-    books.migrate(pool).await?;
-    books.host().sign_in(person(1, "ann@example.com")?);
-    let org = books
-        .create_company("Acme", Currency::new("XTS", 2)?, "test", None)
-        .await?;
-    Ok((books, org))
-}
+use common::{Res, books, broke, person};
 
 fn contact(code: &str, kind: ContactKind) -> Contact {
     Contact {
@@ -69,11 +55,11 @@ async fn banked_customer(books: &Openbooks<TestHost>, org: OrgId) -> Res<Contact
 
 #[sqlx::test(migrations = false)]
 async fn the_pack_checks_a_customer_on_save_and_its_identity_is_read_on_its_own_route(pool: PgPool) -> Res<()> {
-    let (books, org) = books(&pool).await?;
+    let (books, org) = books(&pool, "test").await?;
     let unnamed = books
         .save_contact(org, contact("C1", ContactKind::Customer), None, None)
         .await;
-    assert!(matches!(unnamed, Err(Error::Refused(Refusal::Party(_)))), "{unnamed:?}");
+    assert!(matches!(unnamed, Err(Error::Refused(Refusal::Rule(_)))), "{unnamed:?}");
     assert_eq!(audits(&pool, org, "contact:C1").await?, 0);
     let trading = banked_customer(&books, org).await?;
     assert_eq!(audits(&pool, org, "contact:C1").await?, 2);
@@ -89,10 +75,8 @@ async fn the_pack_checks_a_customer_on_save_and_its_identity_is_read_on_its_own_
     ];
     for refused in refusals {
         let outcome = books.save_contact(org, refused, id("0105"), None).await;
-        let expected = matches!(
-            outcome,
-            Err(Error::Refused(Refusal::UnknownTaxCode) | Error::NoSuchTerms(_))
-        );
+        let expected = matches!(outcome, Err(Error::Refused(Refusal::UNKNOWN_TAX_CODE)))
+            || broke(&outcome, Rule::NO_SUCH_TERMS, Some("NET99"));
         assert!(expected, "{outcome:?}");
     }
     assert_eq!(audits(&pool, org, "contact:C1").await?, 2);
@@ -104,13 +88,13 @@ async fn the_pack_checks_a_customer_on_save_and_its_identity_is_read_on_its_own_
     };
     assert_eq!(books.contact_identity(org, "C1".to_owned()).await?, identity);
     let missing = books.contact_identity(org, "X".to_owned()).await;
-    assert!(matches!(missing, Err(Error::NoSuchContact(_))), "{missing:?}");
+    assert!(broke(&missing, Rule::NO_SUCH_CONTACT, Some("X")), "{missing:?}");
     Ok(())
 }
 
 #[sqlx::test(migrations = false)]
 async fn an_employee_holds_only_a_name_and_how_to_reach_them(pool: PgPool) -> Res<()> {
-    let (books, org) = books(&pool).await?;
+    let (books, org) = books(&pool, "test").await?;
     let trading = banked_customer(&books, org).await?;
     let employee = contact("E1", ContactKind::Employee);
     books.save_contact(org, employee.clone(), None, None).await?;
@@ -132,7 +116,7 @@ async fn an_employee_holds_only_a_name_and_how_to_reach_them(pool: PgPool) -> Re
         books.save_contact(org, banked_employee, None, None).await,
     ];
     for outcome in paid {
-        assert!(matches!(outcome, Err(Error::EmployeeHoldsOnlyReach)), "{outcome:?}");
+        assert!(broke(&outcome, Rule::EMPLOYEE_HOLDS_ONLY_REACH, None), "{outcome:?}");
     }
     assert_eq!(audits(&pool, org, "contact:E1").await?, 1);
     assert_eq!(audits(&pool, org, "contact:C1").await?, 2);
@@ -170,7 +154,7 @@ fn the_contact_read_holds_no_never_tier_field_and_the_identity_is_a_closed_read_
 async fn the_host_syncs_a_contact_by_its_reference_and_staff_draft_contacts_but_set_no_bank_account(
     pool: PgPool,
 ) -> Res<()> {
-    let (books, org) = books(&pool).await?;
+    let (books, org) = books(&pool, "test").await?;
     let supplier = contact("S1", ContactKind::Supplier);
     let crm = "crm-7".to_owned();
     books
@@ -218,5 +202,51 @@ async fn the_host_syncs_a_contact_by_its_reference_and_staff_draft_contacts_but_
         .map(|c| c.code)
         .collect();
     assert_eq!(codes, ["C2", "S1A"]);
+    Ok(())
+}
+
+fn contact_json(code: &str, host_ref: &Value, bank_account: &Value) -> Value {
+    json!({"code": code, "name": "Ann Co", "kind": "customer", "address": null, "email": null, "phone": null,
+        "currency": null, "withholding": null, "branch": null, "bank_account": bank_account, "host_ref": host_ref})
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_contact_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
+    let (books, org) = books(&pool, "none").await?;
+    let ann = |code: &str| Contact {
+        name: "Ann Co".to_owned(),
+        address: None,
+        email: None,
+        phone: None,
+        ..contact(code, ContactKind::Customer)
+    };
+    for op in common::writes("contacts") {
+        let log = common::Log::mark(&books, org).await?;
+        let (record, before, after) = match op.name() {
+            "contact.save" => {
+                books.save_contact(org, ann("C1"), None, None).await?;
+                ("contact:C1", None, Some(contact_json("C1", &Value::Null, &Value::Null)))
+            }
+            "contact.sync" => {
+                books
+                    .sync_contact(org, "crm-7".to_owned(), ann("C7"), None, None)
+                    .await?;
+                let after = contact_json("C7", &json!("crm-7"), &Value::Null);
+                ("contact:host:crm-7", None, Some(after))
+            }
+            "contact.bank" => {
+                books
+                    .set_bank_account(org, "C1".to_owned(), Some("123-4".to_owned()))
+                    .await?;
+                (
+                    "contact:C1",
+                    Some(contact_json("C1", &Value::Null, &Value::Null)),
+                    Some(contact_json("C1", &Value::Null, &json!("123-4"))),
+                )
+            }
+            other => return Err(format!("{other} has no audit case").into()),
+        };
+        log.one_more(&books, org, op, record, before, after).await?;
+    }
     Ok(())
 }

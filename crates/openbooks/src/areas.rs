@@ -1,0 +1,37 @@
+mod assistant;
+mod audit;
+mod books;
+mod chart;
+mod contacts;
+mod entries;
+mod items;
+mod members;
+mod reports;
+
+pub use audit::*;
+pub use books::*;
+pub use chart::*;
+pub use contacts::*;
+pub use entries::*;
+pub use items::*;
+pub use members::*;
+pub use reports::*;
+
+use crate::Mount;
+
+/// Every area's operations, mounted under `books`.
+#[rustfmt::skip]
+pub const BOOKS: Mount = Mount {
+    key: "books",
+    areas: &[
+        assistant::AREA.named("assistant"),
+        audit::AREA.named("audit"),
+        books::AREA.named("books"),
+        chart::AREA.named("chart"),
+        contacts::AREA.named("contacts"),
+        entries::AREA.named("entries"),
+        items::AREA.named("items"),
+        members::AREA.named("members"),
+        reports::AREA.named("reports"),
+    ],
+};

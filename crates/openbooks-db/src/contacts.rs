@@ -1,7 +1,24 @@
-use openbooks_core::{ContactKind, Email, OrgId};
+use openbooks_core::{ContactKind, Email, Field, Never, OrgId, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::audit::Record;
+use crate::schema::refused;
+
+const CONTACT_STATE: &str =
+    "SELECT (to_jsonb(c) - 'org_id')::text FROM ledger.contact c WHERE org_id = $1 AND code = $2";
+
+const SYNCED_STATE: &str =
+    "SELECT (to_jsonb(c) - 'org_id')::text FROM ledger.contact c WHERE org_id = $1 AND host_ref = $2";
+
+/// A contact by code, as the audit log files it.
+pub fn contact_record(code: &str) -> Record {
+    Record::new(format!("contact:{code}"), CONTACT_STATE).text(code)
+}
+
+/// A contact by the host's reference, as the audit log files it.
+pub fn synced_contact_record(host_ref: &str) -> Record {
+    Record::new(format!("contact:host:{host_ref}"), SYNCED_STATE).text(host_ref)
+}
 
 /// A customer, supplier or employee by its code: its name, how to reach it and what its documents default to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,4 +185,45 @@ pub async fn set_bank(
         .execute(db)
         .await?;
     Ok(done.rows_affected() == 1)
+}
+
+fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+    Field { name, about, schema }
+}
+
+impl Shape for Contact {
+    fn schema() -> Schema {
+        let text = Option::<String>::schema;
+        Schema::Object(vec![
+            field("code", "The contact's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field("kind", "Customer, supplier, both, or employee.", ContactKind::schema()),
+            field("address", "Its address.", text()),
+            field("email", "Its email address.", Option::<Email>::schema()),
+            field("phone", "Its phone number.", text()),
+            field(
+                "terms",
+                "The code of the payment terms its documents default to.",
+                text(),
+            ),
+            field("currency", "The currency its documents default to.", text()),
+            field(
+                "withholding",
+                "The code of the tax its settlements withhold by default.",
+                text(),
+            ),
+            field("host_ref", "The host's reference, when the host keeps it.", text()),
+        ])
+    }
+}
+
+impl Shape for Identity {
+    fn schema() -> Schema {
+        let never = Option::<Never<String>>::schema;
+        Schema::Object(vec![
+            field("tax_id", "Its tax id, as plain text.", never()),
+            field("branch", "Its branch, as plain text.", never()),
+            field("bank_account", "The bank account it is paid to.", never()),
+        ])
+    }
 }

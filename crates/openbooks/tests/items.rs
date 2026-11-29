@@ -1,9 +1,12 @@
 use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Account, Error, Item, LineDefaults, Openbooks, Side, SignedIn, Unit};
+use openbooks::{Account, Error, Item, LineDefaults, Openbooks, Rule, Side, SignedIn, Unit};
 use openbooks_core::{AccountType, Currency, Email, ItemKind, OrgId, Quantity, Refusal, Role, UserId, Word};
+use serde_json::{Value, json};
 use sqlx::{PgPool, query, query_scalar};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+mod common;
+
+use common::Res;
 
 fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
@@ -112,10 +115,7 @@ async fn an_item_on_a_posted_line_keeps_its_kind_and_unit_and_a_line_takes_its_d
     let before = audits(&pool, org).await?;
     for changed in [item("W1", ItemKind::Service, "EA"), item("W1", ItemKind::Stock, "BOX")] {
         let refused = books.save_item(org, changed).await;
-        assert!(
-            matches!(&refused, Err(Error::ItemPosted(code)) if code == "W1"),
-            "{refused:?}"
-        );
+        assert!(common::broke(&refused, Rule::ITEM_POSTED, Some("W1")), "{refused:?}");
     }
     assert_eq!(audits(&pool, org).await?, before);
     let renamed = Item {
@@ -156,17 +156,14 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
     let (books, org) = open(&pool, "test").await?;
     let before = audits(&pool, org).await?;
     let unit = books.save_item(org, item("W1", ItemKind::Stock, "KG")).await;
-    assert!(
-        matches!(&unit, Err(Error::NoSuchUnit(code)) if code == "KG"),
-        "{unit:?}"
-    );
+    assert!(common::broke(&unit, Rule::NO_SUCH_UNIT, Some("KG")), "{unit:?}");
     let account = Item {
         purchase_account: Some("5000".to_owned()),
         ..item("W1", ItemKind::Stock, "EA")
     };
     let account = books.save_item(org, account).await;
     assert!(
-        matches!(&account, Err(Error::NoSuchAccount(code)) if code == "5000"),
+        common::broke(&account, Rule::NO_SUCH_ACCOUNT, Some("5000")),
         "{account:?}"
     );
     let tax = Item {
@@ -174,7 +171,7 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
         ..item("W1", ItemKind::Stock, "EA")
     };
     let tax = books.save_item(org, tax).await;
-    assert!(matches!(tax, Err(Error::Refused(Refusal::UnknownTaxCode))), "{tax:?}");
+    assert!(matches!(tax, Err(Error::Refused(Refusal::UNKNOWN_TAX_CODE))), "{tax:?}");
     assert_eq!(audits(&pool, org).await?, before);
     let withheld = Item {
         purchase_tax: Some("W3".to_owned()),
@@ -184,7 +181,7 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
     let (plain, bare) = open(&pool, "none").await?;
     let untaxed = plain.save_item(bare, item("W1", ItemKind::Stock, "EA")).await;
     assert!(
-        matches!(untaxed, Err(Error::Refused(Refusal::UnknownTaxCode))),
+        matches!(untaxed, Err(Error::Refused(Refusal::UNKNOWN_TAX_CODE))),
         "{untaxed:?}"
     );
     let units = books.units(org, None).await?.items;
@@ -201,10 +198,7 @@ async fn a_synced_item_is_read_only_by_hand_and_keeps_its_kind_once_posted(pool:
     sync("S9A", ItemKind::Stock).await?;
     let before = audits(&pool, org).await?;
     let by_hand = books.save_item(org, item("S9A", ItemKind::Stock, "EA")).await;
-    assert!(
-        matches!(&by_hand, Err(Error::Synced(code)) if code == "S9A"),
-        "{by_hand:?}"
-    );
+    assert!(common::broke(&by_hand, Rule::SYNCED, Some("S9A")), "{by_hand:?}");
     assert_eq!(audits(&pool, org).await?, before);
     let synced = Item {
         host_ref: Some("sku-9".to_owned()),
@@ -213,11 +207,37 @@ async fn a_synced_item_is_read_only_by_hand_and_keeps_its_kind_once_posted(pool:
     assert_eq!(books.items(org, None).await?.items, [synced]);
     post(&pool, org, "S9A", true).await?;
     let retyped = sync("S9A", ItemKind::Service).await;
-    assert!(
-        matches!(&retyped, Err(Error::ItemPosted(code)) if code == "S9A"),
-        "{retyped:?}"
-    );
+    assert!(common::broke(&retyped, Rule::ITEM_POSTED, Some("S9A")), "{retyped:?}");
     assert_eq!(before.iter().filter(|r| *r == "item:host:sku-9").count(), 2);
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_synced_item_cannot_take_another_items_code(pool: PgPool) -> Res<()> {
+    let (books, org) = open(&pool, "test").await?;
+    books.save_item(org, item("H1", ItemKind::Stock, "EA")).await?;
+    books
+        .sync_item(org, "sku-1".to_owned(), item("S1", ItemKind::Stock, "EA"))
+        .await?;
+    let before = audits(&pool, org).await?;
+    for (host_ref, code) in [("sku-2", "H1"), ("sku-2", "S1"), ("sku-1", "H1")] {
+        let taken = books
+            .sync_item(org, host_ref.to_owned(), item(code, ItemKind::Service, "EA"))
+            .await;
+        assert!(common::broke(&taken, Rule::CODE_TAKEN, Some(code)), "{taken:?}");
+    }
+    assert_eq!(audits(&pool, org).await?, before);
+    let kinds: Vec<_> = books
+        .items(org, None)
+        .await?
+        .items
+        .into_iter()
+        .map(|i| (i.code, i.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("H1".to_owned(), ItemKind::Stock), ("S1".to_owned(), ItemKind::Stock)]
+    );
     Ok(())
 }
 
@@ -250,6 +270,51 @@ async fn the_catalogue_needs_approve_to_change_and_read_to_list(pool: PgPool) ->
                 Err(other) => return Err(other.into()),
             }
         }
+    }
+    Ok(())
+}
+
+fn widget(code: &str) -> Item {
+    Item {
+        sales_account: None,
+        sales_tax: None,
+        weight: None,
+        ..item(code, ItemKind::Stock, "PK")
+    }
+}
+
+fn item_json(code: &str, host_ref: &Value) -> Value {
+    json!({
+        "code": code, "name": format!("Item {code}"), "kind": "stock", "sales_tax": null, "purchase_tax": null,
+        "weight_e4": null, "volume_e4": null, "host_ref": host_ref,
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_catalogue_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
+    let (books, org) = open(&pool, "none").await?;
+    for op in common::writes("items") {
+        let log = common::Log::mark(&books, org).await?;
+        let (record, before, after) = match op.name() {
+            "unit.save" => {
+                let pack = Unit {
+                    code: "PK".to_owned(),
+                    name: "Pack".to_owned(),
+                };
+                books.save_unit(org, pack).await?;
+                ("unit:PK", None, Some(json!({"code": "PK", "name": "Pack"})))
+            }
+            "item.save" => {
+                books.save_item(org, widget("W1")).await?;
+                ("item:W1", None, Some(item_json("W1", &Value::Null)))
+            }
+            "item.sync" => {
+                books.sync_item(org, "sku-9".to_owned(), widget("W9")).await?;
+                ("item:host:sku-9", None, Some(item_json("W9", &json!("sku-9"))))
+            }
+            other => return Err(format!("{other} has no audit case").into()),
+        };
+        log.one_more(&books, org, op, record, before, after).await?;
     }
     Ok(())
 }

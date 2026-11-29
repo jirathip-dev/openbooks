@@ -1,4 +1,4 @@
-use openbooks_core::{OrgId, Refusal, Role, Word};
+use openbooks_core::{Date, OrgId, Period, Refusal, Role, Word};
 use sqlx::PgConnection;
 
 use crate::api::{Mount, Operation, Schema};
@@ -30,6 +30,12 @@ impl Ask<'_> {
         self.argument("after").map(unhex).transpose()
     }
 
+    /// The period the call's `from` and `to` days name.
+    pub fn period(&self) -> Result<Period, Error> {
+        let day = |name| self.argument(name).map(Date::parse).transpose();
+        Ok(Period::new(day("from")?, day("to")?)?)
+    }
+
     /// The rows a page may fetch: the agent view's 50, and one more to tell there are more.
     pub fn rows(&self) -> u16 {
         ROWS + 1
@@ -49,7 +55,8 @@ pub struct Tools(Vec<(Operation, Serve, bool)>);
 
 impl Tools {
     pub fn new(mounts: &[Mount]) -> Self {
-        let ops = mounts.iter().flat_map(|m| m.operations.iter().map(|op| (*op, m.serve)));
+        let areas = mounts.iter().flat_map(|m| m.areas);
+        let ops = areas.flat_map(|a| a.operations().iter().map(|op| (*op, a.answers())));
         let tools = ops.filter(|(op, _)| op.is_tool() && !reaches_never(&op.output()));
         Self(
             tools
@@ -88,16 +95,7 @@ fn reaches_never(schema: &Schema) -> bool {
         Schema::Never(_) => true,
         Schema::Maybe(inner) | Schema::Page(inner) => reaches_never(inner),
         Schema::Object(fields) => fields.iter().any(|f| reaches_never(&f.schema)),
-        Schema::Nothing
-        | Schema::Text
-        | Schema::Flag
-        | Schema::Whole
-        | Schema::Quantity
-        | Schema::Day
-        | Schema::Email
-        | Schema::Id
-        | Schema::Instant
-        | Schema::Words(_) => false,
+        Schema::Nothing | Schema::Scalar(_) | Schema::Words(_) => false,
     }
 }
 
@@ -158,7 +156,7 @@ fn hex(cursor: &str) -> String {
 }
 
 fn unhex(cursor: &str) -> Result<String, Error> {
-    let bad = || Error::from(Refusal::BadId);
+    let bad = || Error::from(Refusal::BAD_ID);
     let bytes = cursor.as_bytes().chunks(2).map(|pair| {
         let pair = std::str::from_utf8(pair).map_err(|_| bad())?;
         (pair.len() == 2)
@@ -167,4 +165,8 @@ fn unhex(cursor: &str) -> Result<String, Error> {
             .ok_or_else(bad)
     });
     String::from_utf8(bytes.collect::<Result<_, _>>()?).map_err(|_| bad())
+}
+
+pub(crate) fn rows<T>(items: &[T], json: fn(&T) -> Json, cursor: fn(&T) -> String) -> Reply {
+    Reply::Rows(items.iter().map(|i| (json(i), cursor(i))).collect())
 }

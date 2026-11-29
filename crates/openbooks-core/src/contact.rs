@@ -1,4 +1,8 @@
-use crate::Refusal;
+use crate::{Refusal, Schema, Shape};
+
+impl Refusal {
+    pub const BAD_CONTACT_KIND: Self = Self::Rule("a contact is a customer, a supplier, both, or an employee");
+}
 
 /// What a contact is to the company: a customer, a supplier, both, or an employee, who is neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,6 +34,12 @@ impl ContactKind {
         Self::ALL
             .into_iter()
             .find(|k| k.as_str() == text)
-            .ok_or(Refusal::BadContactKind)
+            .ok_or(Refusal::BAD_CONTACT_KIND)
+    }
+}
+
+impl Shape for ContactKind {
+    fn schema() -> Schema {
+        Schema::Words(ContactKind::ALL.map(ContactKind::as_str).to_vec())
     }
 }

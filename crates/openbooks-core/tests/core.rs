@@ -40,7 +40,7 @@ fn an_allocation_sums_to_the_total_and_each_part_is_within_a_minor_unit_of_its_s
             .collect();
         let weight: i128 = weights.iter().map(|w| i128::from(*w)).sum();
         if weight == 0 {
-            assert_eq!(Money::new(total, xts).allocate(&weights), Err(Refusal::NoWeights));
+            assert_eq!(Money::new(total, xts).allocate(&weights), Err(Refusal::NO_WEIGHTS));
             continue;
         }
         let parts = Money::new(total, xts).allocate(&weights)?;
@@ -75,7 +75,7 @@ fn an_allocation_gives_the_left_over_unit_to_the_largest_remainder_then_the_firs
     assert_eq!(minors(-100, &[1, 1, 1])?, vec![-34, -33, -33]);
     assert_eq!(minors(5, &[1, 2])?, vec![2, 3]);
     assert_eq!(minors(1, &[0, 1, 1])?, vec![0, 1, 0]);
-    assert_eq!(Money::new(1, xts).allocate(&[]), Err(Refusal::NoWeights));
+    assert_eq!(Money::new(1, xts).allocate(&[]), Err(Refusal::NO_WEIGHTS));
     Ok(())
 }
 
@@ -120,10 +120,10 @@ fn a_conversion_rounds_to_the_nearest_minor_unit_of_the_target() -> Result<(), R
     for _ in 0..CASES {
         let from = *currencies
             .get(usize::try_from(generator.below(4)).unwrap_or(0))
-            .ok_or(Refusal::BadCurrency)?;
+            .ok_or(Refusal::BAD_CURRENCY)?;
         let to = *currencies
             .get(usize::try_from(generator.below(4)).unwrap_or(0))
-            .ok_or(Refusal::BadCurrency)?;
+            .ok_or(Refusal::BAD_CURRENCY)?;
         let minor = generator.amount();
         let rate = Rate::from_e8(i64::try_from(generator.below(1 << 40) + 1).unwrap_or(1))?;
         let scale = 100_000_000 * 10_i128.pow(u32::from(from.places()));
@@ -150,7 +150,7 @@ fn a_conversion_rounds_to_the_nearest_minor_unit_of_the_target() -> Result<(), R
     );
     assert_eq!(
         Money::new(i64::MAX, xaa).convert(Rate::from_e8(i64::MAX)?, xts),
-        Err(Refusal::Overflow)
+        Err(Refusal::OVERFLOW)
     );
     Ok(())
 }
@@ -168,9 +168,9 @@ fn money_of_two_currencies_does_not_mix() -> Result<(), Refusal> {
     assert_eq!(Money::new(5, xts).checked_sub(Money::new(7, xts))?, Money::new(-2, xts));
     assert_eq!(
         Money::new(i64::MAX, xts).checked_add(Money::new(1, xts)),
-        Err(Refusal::Overflow)
+        Err(Refusal::OVERFLOW)
     );
-    assert_eq!(Money::new(i64::MIN, xts).checked_neg(), Err(Refusal::Overflow));
+    assert_eq!(Money::new(i64::MIN, xts).checked_neg(), Err(Refusal::OVERFLOW));
     Ok(())
 }
 
@@ -185,30 +185,33 @@ fn a_valued_amount_carries_its_base_value_and_refuses_a_rate_to_itself() -> Resu
     );
     let home = Valued::at(Money::new(7, xts), Rate::ONE, xts)?;
     assert_eq!(home.base(), home.amount());
-    assert_eq!(Valued::at(Money::new(7, xts), rate, xts), Err(Refusal::BadRate));
+    assert_eq!(Valued::at(Money::new(7, xts), rate, xts), Err(Refusal::BAD_RATE));
     Ok(())
 }
 
 #[test]
 fn values_at_the_edge_are_refused_with_their_reason() -> Result<(), Refusal> {
     for bad in ["", "XT", "XTSS", "xts", "X1S"] {
-        assert_eq!(Currency::new(bad, 2), Err(Refusal::BadCurrency));
+        assert_eq!(Currency::new(bad, 2), Err(Refusal::BAD_CURRENCY));
     }
-    assert_eq!(Currency::new("XTS", 5), Err(Refusal::BadCurrency));
+    assert_eq!(Currency::new("XTS", 5), Err(Refusal::BAD_CURRENCY));
     assert_eq!(cur("XTS", 2)?.to_string(), "XTS");
-    assert_eq!(Rate::from_e8(0), Err(Refusal::BadRate));
-    assert_eq!(Rate::from_e8(-1), Err(Refusal::BadRate));
+    assert_eq!(Rate::from_e8(0), Err(Refusal::BAD_RATE));
+    assert_eq!(Rate::from_e8(-1), Err(Refusal::BAD_RATE));
     assert_eq!(
         (OrgId::new(0), UserId::new(-3)),
-        (Err(Refusal::BadId), Err(Refusal::BadId))
+        (Err(Refusal::BAD_ID), Err(Refusal::BAD_ID))
     );
     assert_eq!((OrgId::new(9)?.get(), UserId::new(4)?.get()), (9, 4));
     for (year, month) in [(2026, 0), (2026, 13), (0, 1), (10_000, 1)] {
-        assert_eq!(Month::new(year, month), Err(Refusal::BadMonth));
+        assert_eq!(Month::new(year, month), Err(Refusal::BAD_MONTH));
     }
     let november = Month::new(2026, 11)?;
     assert!(november < Month::new(2026, 12)? && Month::new(2025, 12)? < november);
     assert_eq!((november.year(), november.month()), (2026, 11));
-    assert_ne!(BookKind::Receivables, BookKind::Payables);
+    for kind in BookKind::ALL {
+        assert_eq!(BookKind::parse(kind.as_str()), Ok(kind));
+    }
+    assert_eq!(BookKind::parse("receivables"), Err(Refusal::BAD_BOOK_KIND));
     Ok(())
 }

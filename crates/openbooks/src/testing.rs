@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use openbooks_core::{BasisPoints, Document, Due, NoteReason, Party, Refusal, TaxCode, TaxLine, TaxPack, UserId};
+use openbooks_core::{
+    BasisPoints, BookKind, Document, Due, NoteReason, Party, Refusal, TaxCode, TaxLine, TaxPack, UserId,
+};
 use sqlx::{PgConnection, PgPool, query};
 
 use crate::{AccountRole, ChartAccount, Error, Event, Files, Hooks, Host, Migration, Pack, Series, SignedIn, Work};
@@ -164,7 +166,7 @@ impl TaxPack for TestTax {
         let mut lines = self.document_tax(settled)?;
         for code in withheld {
             if *code != WITHHELD.code {
-                return Err(Refusal::UnknownTaxCode);
+                return Err(Refusal::UNKNOWN_TAX_CODE);
             }
             let taxable = settled.taxable(None)?;
             let tax = taxable.share(BasisPoints(300))?;
@@ -180,7 +182,7 @@ impl TaxPack for TestTax {
     fn check_party(&self, party: &Party) -> Result<(), Refusal> {
         match &party.tax_id {
             Some(id) if !id.trim().is_empty() => Ok(()),
-            _ => Err(Refusal::Party("the test pack needs the party's tax id")),
+            _ => Err(Refusal::Rule("the test pack needs the party's tax id")),
         }
     }
 
@@ -261,10 +263,18 @@ impl Pack for TestPack {
     }
 
     fn series(&self) -> &[Series] {
-        &[Series {
-            document: "invoice",
-            prefix: "TI",
-        }]
+        &[
+            Series {
+                document: "invoice",
+                code: "TI",
+                book: Some(BookKind::Sales),
+            },
+            Series {
+                document: "quotation",
+                code: "QT",
+                book: None,
+            },
+        ]
     }
 
     fn migrations(&self) -> &[Migration] {

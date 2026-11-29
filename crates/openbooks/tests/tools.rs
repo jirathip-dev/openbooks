@@ -1,6 +1,6 @@
 use openbooks::testing::TestHost;
 use openbooks::{
-    Ask, BOOKS, Error, Filter, Json, Mount, Never, Openbooks, Operation, Page, Reply, SignedIn, Tools, Via, Work,
+    Area, Ask, BOOKS, Error, Filter, Json, Mount, Never, Openbooks, Operation, Page, Reply, SignedIn, Tools, Via, Work,
 };
 use openbooks_core::{Currency, Email, OrgId, Role, UserId, Word};
 use serde_json::Value;
@@ -15,8 +15,7 @@ const REPORT: Operation = openbooks::read!("report", Word::Reports, "Reports on 
 const LEAKS: Operation = openbooks::read!("leak", Word::Read, "Answers secrets.", {} -> Page<Never<String>>);
 const PACK: Mount = Mount {
     key: "pack",
-    operations: &[PROPOSE, APPROVE, REPORT, LEAKS],
-    serve: serve_pack,
+    areas: &[Area::of(&[PROPOSE, APPROVE, REPORT, LEAKS]).serve(serve_pack)],
 };
 
 fn serve_pack(ask: Ask<'_>) -> Work<'_, Reply> {
@@ -35,16 +34,20 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
 }
 
-const READS: [&str; 9] = [
-    "members",
+const READS: [&str; 13] = [
+    "books",
+    "series",
     "accounts",
     "account_roles",
     "dimensions",
     "dimension_values",
     "terms",
     "contacts",
+    "entries",
+    "entry",
     "units",
     "items",
+    "members",
 ];
 
 fn reads_and(more: &[&'static str]) -> Vec<&'static str> {
@@ -97,14 +100,14 @@ fn company_wide_reports_start_off_and_a_switch_turns_one_on_or_a_tool_off() -> R
     let tools = tools.switch("report", true)?.switch("members", false)?;
     assert_eq!(
         names(&tools, Role::Viewer, &viewer),
-        [&READS[1..], &["report"]].concat()
+        [&READS[..12], &["report"]].concat()
     );
     assert!(matches!(tools.switch("nothing", true), Err(Error::NoSuchTool(_))));
     Ok(())
 }
 
 async fn books(pool: PgPool, tools: Tools) -> Res<(Openbooks<TestHost>, OrgId)> {
-    openbooks_db::migrate(&pool).await?;
+    openbooks_db::schema::migrate(&pool).await?;
     let books = Openbooks::new(TestHost::new(pool)).tools(tools).build();
     books.host().sign_in(person(1, "ann@example.com")?);
     let org = books
@@ -140,7 +143,12 @@ async fn the_tool_list_names_what_the_callers_role_may_call_with_its_input_schem
     let roles = books.call_tool(org, "account_roles", &[("on", "2026-02-30")]).await;
     assert!(matches!(roles, Err(Error::Refused(_))), "{roles:?}");
     let tools: Value = serde_json::from_str(&json)?;
-    let after = tools.pointer("/tools/0/inputSchema/properties/after/type");
+    let members = tools
+        .get("tools")
+        .and_then(Value::as_array)
+        .and_then(|all| all.iter().find(|t| t.get("name") == Some(&Value::from("members"))))
+        .ok_or("no members tool")?;
+    let after = members.pointer("/inputSchema/properties/after/type");
     assert_eq!(after, Some(&Value::from("string")));
     assert!(matches!(
         books.call_tool(org, "propose", &[]).await,
@@ -235,5 +243,45 @@ async fn a_packs_offered_tools_are_called_through_its_serve_and_a_write_leaves_o
     assert_eq!(actions, ["propose"]);
     assert_eq!(books.call_tool(org, "report", &[]).await?, "\"report 1\"");
     assert_eq!(books.audit(org, Filter::default(), None).await?.items.len(), before + 1);
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_call_route_admits_every_role_and_an_assistant_and_the_tools_own_word_is_checked_on_top(
+    pool: PgPool,
+) -> Res<()> {
+    let (books, org) = books(pool, Tools::new(&[BOOKS, PACK]).switch("report", true)?).await?;
+    let people = [
+        (2, "acc@example.com", Role::Accountant, true),
+        (3, "sam@example.com", Role::Staff, false),
+        (4, "vic@example.com", Role::Viewer, true),
+    ];
+    for (_, address, role, _) in people {
+        books.add_member(org, Email::new(address)?, role, None).await?;
+    }
+    let assistant = SignedIn {
+        via: Via::Assistant,
+        ..person(1, "ann@example.com")?
+    };
+    books.host().sign_in(assistant);
+    assert_eq!(books.call_tool(org, "report", &[]).await?, "\"report 4\"");
+    for (user, address, role, reports) in people {
+        books.host().sign_in(person(user, address)?);
+        let members: Value = serde_json::from_str(&books.call_tool(org, "members", &[]).await?)?;
+        let items = members.get("items").and_then(Value::as_array).ok_or("no items")?;
+        assert_eq!(items.len(), 4, "{role:?}");
+        let report = books.call_tool(org, "report", &[]).await;
+        if reports {
+            assert_eq!(report?, "\"report 4\"");
+        } else {
+            assert!(
+                matches!(report, Err(Error::NoSuchTool(ref t)) if t == "report"),
+                "{report:?}"
+            );
+        }
+    }
+    books.host().sign_in(person(9, "out@example.com")?);
+    let outsider = books.call_tool(org, "members", &[]).await;
+    assert!(matches!(outsider, Err(Error::NotMember { .. })), "{outsider:?}");
     Ok(())
 }

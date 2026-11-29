@@ -1,19 +1,30 @@
 use std::sync::Arc;
 
-use openbooks_core::{ContactKind, Currency, Email, OrgId, Party, Refusal, Word};
-use openbooks_db::audit::Record;
-use openbooks_db::contacts::{self, Contact, Identity};
+use openbooks_core::{ContactKind, Currency, Email, Field, OrgId, Party, Refusal, Schema, Shape, Word};
+use openbooks_db::contacts;
+pub use openbooks_db::contacts::{Contact, Identity};
 use sqlx::PgConnection;
 
-use crate::members::{PAGE, Packs, pack_of, paged};
-use crate::openapi::{Json, map, text};
-use crate::{Ask, Error, Field, Host, Kind, Never, Openbooks, Operation, Page, Reply, Schema, Shape};
+use crate::kernel::{PAGE, Packs, pack_of, paged};
+use crate::openapi::{Json, map, maybe, text};
+use crate::tools::rows;
+use crate::{Area, Ask, Error, Host, Kind, Openbooks, Operation, Page, Reply, Rule, Work};
 
-pub(crate) const CONTACTS: Operation = crate::read!("contacts", Word::Read, "Lists the customers, suppliers and employees by code, a page at a time.", {
+pub(super) const AREA: Area = Area::of(&[CONTACTS, SAVE_CONTACT, SYNC_CONTACT, IDENTITY, SET_BANK]).serve(serve);
+
+impl Rule {
+    pub const NO_SUCH_TERMS: Self = Self::new("the company has no payment terms {}");
+    pub const NO_SUCH_CONTACT: Self = Self::new("the company has no contact {}");
+    pub const EMPLOYEE_HOLDS_ONLY_REACH: Self = Self::new(
+        "an employee holds a name and how to reach them: no terms, currency, withholding, tax identity or bank account",
+    );
+}
+
+const CONTACTS: Operation = crate::read!("contacts", Word::Read, "Lists the customers, suppliers and employees by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Contact>);
 
-pub(crate) const SAVE_CONTACT: Operation = Operation::declared(
+const SAVE_CONTACT: Operation = Operation::declared(
     Kind::Closed,
     "contact.save",
     Word::Draft,
@@ -22,7 +33,7 @@ pub(crate) const SAVE_CONTACT: Operation = Operation::declared(
     <()>::schema,
 );
 
-pub(crate) const SYNC_CONTACT: Operation = Operation::declared(
+const SYNC_CONTACT: Operation = Operation::declared(
     Kind::Closed,
     "contact.sync",
     Word::Draft,
@@ -63,60 +74,17 @@ fn contact_fields() -> Vec<Field> {
     ]
 }
 
-pub(crate) const IDENTITY: Operation = crate::closed_read!("contact.identity", Word::Draft, "Shows a person a contact's tax id, branch and bank account.", {
+const IDENTITY: Operation = crate::closed_read!("contact.identity", Word::Draft, "Shows a person a contact's tax id, branch and bank account.", {
     code: String = "The contact's code.",
 } -> Identity);
 
-pub(crate) const SET_BANK: Operation = crate::closed!("contact.bank", Word::Approve, "Sets the bank account a customer or supplier is paid to; an employee has none.", {
+const SET_BANK: Operation = crate::closed!("contact.bank", Word::Approve, "Sets the bank account a customer or supplier is paid to; an employee has none.", {
     code: String = "The contact's code.",
     bank_account: Option<String> = "The bank account; absent to clear it.",
 } -> ());
 
 fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
     Field { name, about, schema }
-}
-
-impl Shape for ContactKind {
-    fn schema() -> Schema {
-        Schema::Words(ContactKind::ALL.map(ContactKind::as_str).to_vec())
-    }
-}
-
-impl Shape for Contact {
-    fn schema() -> Schema {
-        let text = Option::<String>::schema;
-        Schema::Object(vec![
-            field("code", "The contact's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-            field("kind", "Customer, supplier, both, or employee.", ContactKind::schema()),
-            field("address", "Its address.", text()),
-            field("email", "Its email address.", Option::<Email>::schema()),
-            field("phone", "Its phone number.", text()),
-            field(
-                "terms",
-                "The code of the payment terms its documents default to.",
-                text(),
-            ),
-            field("currency", "The currency its documents default to.", text()),
-            field(
-                "withholding",
-                "The code of the tax its settlements withhold by default.",
-                text(),
-            ),
-            field("host_ref", "The host's reference, when the host keeps it.", text()),
-        ])
-    }
-}
-
-impl Shape for Identity {
-    fn schema() -> Schema {
-        let never = Option::<Never<String>>::schema;
-        Schema::Object(vec![
-            field("tax_id", "Its tax id, as plain text.", never()),
-            field("branch", "Its branch, as plain text.", never()),
-            field("bank_account", "The bank account it is paid to.", never()),
-        ])
-    }
 }
 
 fn json(c: &Contact) -> Json {
@@ -135,19 +103,25 @@ fn json(c: &Contact) -> Json {
         ("name", text(&c.name)),
         ("kind", text(c.kind.as_str())),
     ]);
-    optional.into_iter().fold(json, |json, (key, value)| match value {
-        Some(value) => json.with(key, text(value)),
-        None => json,
-    })
+    optional
+        .into_iter()
+        .fold(json, |json, (key, value)| maybe(json, key, value.as_ref()))
 }
 
-pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
-    if ask.tool != CONTACTS.name() {
-        return Err(Error::NoSuchTool(ask.tool.to_owned()));
+fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
+    Box::pin(answer(ask))
+}
+
+async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
+    let (n, after, org) = (i64::from(ask.rows()), ask.after()?, ask.org);
+    match ask.tool {
+        "contacts" => Ok(rows(
+            &contacts::contacts(ask.db, org, after.as_deref(), n).await?,
+            json,
+            |c| c.code.clone(),
+        )),
+        other => Err(Error::NoSuchTool(other.to_owned())),
     }
-    let (limit, after) = (i64::from(ask.rows()), ask.after()?);
-    let rows = contacts::contacts(ask.db, ask.org, after.as_deref(), limit).await?;
-    Ok(Reply::Rows(rows.iter().map(|c| (json(c), c.code.clone())).collect()))
 }
 
 async fn check(
@@ -164,21 +138,21 @@ async fn check(
         let banked = stored.is_some_and(|(_, identity)| identity.bank_account.is_some());
         let trade = [&contact.terms, &contact.currency, &contact.withholding];
         if banked || tax_id.or(branch).is_some() || trade.iter().any(|f| f.is_some()) {
-            return Err(Error::EmployeeHoldsOnlyReach);
+            return Err(Rule::EMPLOYEE_HOLDS_ONLY_REACH.broken());
         }
         return Ok(());
     }
     if let Some(code) = &contact.terms
         && !contacts::terms_exist(db, org, code).await?
     {
-        return Err(Error::NoSuchTerms(code.clone()));
+        return Err(Rule::NO_SUCH_TERMS.broken_by(code));
     }
     let tax = pack_of(packs, db, org).await?;
     let tax = tax.tax();
     if let Some(code) = &contact.withholding
         && !tax.withheld().iter().any(|w| w.code == code)
     {
-        return Err(Refusal::UnknownTaxCode.into());
+        return Err(Refusal::UNKNOWN_TAX_CODE.into());
     }
     let party = Party {
         name: contact.name.clone(),
@@ -207,7 +181,7 @@ impl<H: Host + 'static> Openbooks<H> {
         tax_id: Option<String>,
         branch: Option<String>,
     ) -> Result<(), Error> {
-        let record = Record::Contact(contact.code.clone());
+        let record = contacts::contact_record(&contact.code);
         let contact = Contact {
             host_ref: None,
             ..contact
@@ -224,7 +198,7 @@ impl<H: Host + 'static> Openbooks<H> {
         tax_id: Option<String>,
         branch: Option<String>,
     ) -> Result<(), Error> {
-        let record = Record::SyncedContact(host_ref.clone());
+        let record = contacts::synced_contact_record(&host_ref);
         let contact = Contact {
             host_ref: Some(host_ref),
             ..contact
@@ -236,7 +210,7 @@ impl<H: Host + 'static> Openbooks<H> {
         &self,
         org: OrgId,
         op: Operation,
-        record: Record,
+        record: openbooks_db::audit::Record,
         contact: Contact,
         tax_id: Option<String>,
         branch: Option<String>,
@@ -264,7 +238,9 @@ impl<H: Host + 'static> Openbooks<H> {
         self.read(org, IDENTITY, move |db| {
             Box::pin(async move {
                 let found = contacts::contact_by(db, org, &code, false).await?;
-                found.map(|(_, identity)| identity).ok_or(Error::NoSuchContact(code))
+                found
+                    .map(|(_, identity)| identity)
+                    .ok_or_else(|| Rule::NO_SUCH_CONTACT.broken_by(code))
             })
         })
         .await
@@ -273,13 +249,15 @@ impl<H: Host + 'static> Openbooks<H> {
     /// Sets or clears the bank account the customer or supplier with the code is paid to.
     pub async fn set_bank_account(&self, org: OrgId, code: String, bank_account: Option<String>) -> Result<(), Error> {
         let detail = format!("{code} {}", if bank_account.is_some() { "set" } else { "cleared" });
-        let record = Record::Contact(code.clone());
+        let record = contacts::contact_record(&code);
         self.write(org, SET_BANK, record, detail, None, move |db| {
             Box::pin(async move {
                 let found = contacts::contact_by(db, org, &code, false).await?;
                 match found {
-                    None => Err(Error::NoSuchContact(code)),
-                    Some((contact, _)) if contact.kind == ContactKind::Employee => Err(Error::EmployeeHoldsOnlyReach),
+                    None => Err(Rule::NO_SUCH_CONTACT.broken_by(code)),
+                    Some((contact, _)) if contact.kind == ContactKind::Employee => {
+                        Err(Rule::EMPLOYEE_HOLDS_ONLY_REACH.broken())
+                    }
                     Some(_) => Ok(contacts::set_bank(db, org, &code, bank_account.as_deref())
                         .await
                         .map(drop)?),

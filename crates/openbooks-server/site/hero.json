@@ -1,0 +1,57 @@
+{
+  "type": "screen",
+  "id": "home",
+  "title": "openbooks",
+  "blocks": [
+    {
+      "type": "hero",
+      "id": "hero",
+      "title": "openbooks",
+      "subtitle": "Open double-entry accounting: books, receivables, payables and projects, ready for MCP."
+    },
+    {
+      "type": "list",
+      "id": "links",
+      "rows": [
+        { "type": "row", "id": "try", "title": "Try it", "subtitle": "the demo, with sample books", "tap": { "url": "https://openbooks-demo.fly.dev" } },
+        { "type": "row", "id": "preview", "title": "Preview next release", "subtitle": "what lands next, before it ships", "tap": { "url": "https://openbooks-preview.fly.dev" } },
+        { "type": "row", "id": "source", "title": "Source", "subtitle": "on GitHub, Apache-2.0", "tap": { "url": "https://github.com/jirathip-dev/openbooks" } }
+      ]
+    },
+    {
+      "type": "prose",
+      "id": "what",
+      "parts": [
+        { "part": "heading", "level": 2, "spans": [{ "text": "What it is" }] },
+        { "part": "para", "spans": [{ "text": "One open core for the books: a ledger in double entry, with receivables, payables and projects over it." }] },
+        {
+          "part": "list",
+          "ordered": false,
+          "items": [
+            [{ "text": "The books always balance. ", "bold": true }, { "text": "Each sub-ledger equals its control account after every posting." }],
+            [{ "text": "Nothing is lost. ", "bold": true }, { "text": "A wrong entry is reversed by a new one, and every write leaves one audit row." }],
+            [{ "text": "Every route says what it needs. ", "bold": true }, { "text": "Each one is declared with its permission word." }],
+            [{ "text": "Any country. ", "bold": true }, { "text": "The core names none; a country's words, taxes and forms live in its pack." }]
+          ]
+        }
+      ]
+    },
+    {
+      "type": "prose",
+      "id": "self-host",
+      "parts": [
+        { "part": "heading", "level": 2, "spans": [{ "text": "Self-host" }] },
+        { "part": "para", "spans": [{ "text": "openbooks is one server over a Postgres database." }] },
+        {
+          "part": "list",
+          "ordered": true,
+          "items": [
+            [{ "text": "Get the server: a build for Linux, macOS or Windows from the " }, { "text": "releases", "link": "https://github.com/jirathip-dev/openbooks/releases" }, { "text": ", or " }, { "text": "cargo install openbooks-server", "code": true }, { "text": "." }],
+            [{ "text": "Point it at your database in " }, { "text": "DATABASE_URL", "code": true }, { "text": "." }],
+            [{ "text": "Run " }, { "text": "openbooks-server", "code": true }, { "text": "." }]
+          ]
+        }
+      ]
+    }
+  ]
+}
