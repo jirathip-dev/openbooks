@@ -140,7 +140,12 @@ async fn the_tool_list_names_what_the_callers_role_may_call_with_its_input_schem
     let roles = books.call_tool(org, "account_roles", &[("on", "2026-02-30")]).await;
     assert!(matches!(roles, Err(Error::Refused(_))), "{roles:?}");
     let tools: Value = serde_json::from_str(&json)?;
-    let after = tools.pointer("/tools/0/inputSchema/properties/after/type");
+    let members = tools
+        .get("tools")
+        .and_then(Value::as_array)
+        .and_then(|all| all.iter().find(|t| t.get("name") == Some(&Value::from("members"))))
+        .ok_or("no members tool")?;
+    let after = members.pointer("/inputSchema/properties/after/type");
     assert_eq!(after, Some(&Value::from("string")));
     assert!(matches!(
         books.call_tool(org, "propose", &[]).await,
