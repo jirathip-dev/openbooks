@@ -3,10 +3,12 @@ use std::time::Duration;
 
 use openbooks::testing::TestHost;
 use openbooks::{
-    Account, AuditRow, BOOKS, DimensionValue, Error, Filter, Host, Member, Openbooks, Operation, Record, Scope,
-    SignedIn, Terms, Via,
+    Account, AuditRow, BOOKS, DimensionValue, Error, Filter, Host, Item, Member, Openbooks, Operation, Record, Scope,
+    SignedIn, Terms, Unit, Via,
 };
-use openbooks_core::{AccountType, Currency, Date, Email, OrgId, Origin, ProjectId, Refusal, Role, UserId, Word};
+use openbooks_core::{
+    AccountType, Currency, Date, Email, ItemKind, OrgId, Origin, ProjectId, Refusal, Role, UserId, Word,
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
@@ -77,7 +79,7 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
     let words = [
         [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
         &chart,
-        &[read, approve, read],
+        &[read, approve, read, approve, read, approve, approve, read],
     ]
     .concat();
     assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
@@ -374,9 +376,48 @@ async fn dimensions(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> 
                 Some(json!({"code": "NET", "name": "Net", "days": 30, "active": true})),
             )
         }
+        "unit.save" => {
+            let unit = Unit {
+                code: text("EA"),
+                name: text("Each"),
+            };
+            books.save_unit(org, unit).await?;
+            ("unit:EA", None, Some(json!({"code": "EA", "name": "Each"})))
+        }
+        "item.save" => {
+            books.save_item(org, widget("W1")).await?;
+            ("item:W1", None, Some(item_json("W1", &Value::Null)))
+        }
+        "item.sync" => {
+            books.sync_item(org, text("sku-9"), widget("W9")).await?;
+            ("item:host:sku-9", None, Some(item_json("W9", &json!("sku-9"))))
+        }
         other => return Err(format!("{other} is a declared write this walk does not call").into()),
     };
     Ok((record.to_owned(), before, after))
+}
+
+fn widget(code: &str) -> Item {
+    Item {
+        code: code.to_owned(),
+        name: format!("Widget {code}"),
+        kind: ItemKind::Stock,
+        unit: "EA".to_owned(),
+        sales_account: None,
+        purchase_account: None,
+        sales_tax: None,
+        purchase_tax: None,
+        weight: None,
+        volume: None,
+        host_ref: None,
+    }
+}
+
+fn item_json(code: &str, host_ref: &Value) -> Value {
+    json!({
+        "code": code, "name": format!("Widget {code}"), "kind": "stock", "sales_tax": null, "purchase_tax": null,
+        "weight_e4": null, "volume_e4": null, "host_ref": host_ref,
+    })
 }
 
 fn without_ids(snapshot: Option<Value>) -> Option<Value> {
@@ -405,7 +446,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
     let writes: Vec<&Operation> = BOOKS.operations.iter().filter(|op| !op.is_read()).collect();
-    assert_eq!(writes.len(), 12);
+    assert_eq!(writes.len(), 15);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();
         let (record, before, after) = call(&books, org, op).await?;
@@ -436,7 +477,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
     let joined = rows.last().ok_or("no row")?;
     assert_eq!(
         (rows.len(), joined.action.as_str(), joined.user.get()),
-        (15, "member.join", 5)
+        (18, "member.join", 5)
     );
     let tied = |user| json!({"email": "joe@example.com", "user_id": user, "role": "staff", "removed": false});
     assert_eq!(
