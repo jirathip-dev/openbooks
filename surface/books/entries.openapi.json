@@ -9,7 +9,7 @@
     "/books/{org}/entries": {
       "get": {
         "operationId": "entries",
-        "description": "Lists a book's posted entries by number, a page at a time.",
+        "description": "Lists a book's posted entries dated in a period, by series and then number, a page at a time.",
         "x-openbooks-word": "read",
         "x-openbooks-tool": true,
         "parameters": [
@@ -38,6 +38,26 @@
                 "purchases",
                 "sales"
               ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only entries dated on or after this day.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only entries dated on or before this day.",
+            "schema": {
+              "type": "string",
+              "format": "date"
             }
           },
           {
@@ -70,6 +90,7 @@
                         "additionalProperties": false,
                         "required": [
                           "number",
+                          "series",
                           "book",
                           "date",
                           "memo",
@@ -79,6 +100,10 @@
                           "number": {
                             "type": "string",
                             "description": "The entry's number, unique in the company."
+                          },
+                          "series": {
+                            "type": "string",
+                            "description": "The code of the number series that gave its number."
                           },
                           "book": {
                             "type": "string",
@@ -178,6 +203,7 @@
                       "additionalProperties": false,
                       "required": [
                         "number",
+                        "series",
                         "book",
                         "date",
                         "memo",
@@ -187,6 +213,10 @@
                         "number": {
                           "type": "string",
                           "description": "The entry's number, unique in the company."
+                        },
+                        "series": {
+                          "type": "string",
+                          "description": "The code of the number series that gave its number."
                         },
                         "book": {
                           "type": "string",

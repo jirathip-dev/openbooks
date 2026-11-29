@@ -428,7 +428,7 @@ async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
     let (n, after, org) = (i64::from(ask.rows()), ask.after()?, ask.org);
     let after = after.as_deref();
     let slot = ask.argument("slot").map(whole).transpose()?;
-    let on = ask.argument("on").map(day).transpose()?;
+    let on = ask.argument("on").map(Date::parse).transpose()?;
     let reply = match ask.tool {
         "accounts" => rows(&chart::accounts(ask.db, org, after, n).await?, account, |a| {
             a.code.clone()
@@ -454,19 +454,6 @@ async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
 
 fn whole(value: &str) -> Result<u16, Error> {
     Ok(value.parse().map_err(|_| Refusal::BAD_ID)?)
-}
-
-fn day(value: &str) -> Result<Date, Error> {
-    let parts: Vec<u16> = value
-        .split('-')
-        .map(str::parse)
-        .collect::<Result<_, _>>()
-        .map_err(|_| Refusal::BAD_DATE)?;
-    let part = |n: u16| u8::try_from(n).map_err(|_| Refusal::BAD_DATE);
-    match parts[..] {
-        [year, month, day] => Ok(Date::new(year, part(month)?, part(day)?)?),
-        _ => Err(Refusal::BAD_DATE.into()),
-    }
 }
 
 fn date(d: Date) -> Json {

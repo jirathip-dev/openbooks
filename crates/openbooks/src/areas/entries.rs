@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use openbooks_core::{BookKind, Currency, Date, IdempotencyKey, OrgId, Origin, Refusal, Word};
+use openbooks_core::{BookKind, Currency, Date, IdempotencyKey, OrgId, Origin, Period, Refusal, Word};
 use openbooks_db::entries::{self, Source};
 pub use openbooks_db::entries::{Entry, Line, PostedEntry, Posting};
 use openbooks_db::{books, chart, org};
@@ -33,8 +33,10 @@ impl Rule {
     pub const REVERSED: Self = Self::new("entry {} is reversed already");
 }
 
-const ENTRIES: Operation = crate::read!("entries", Word::Read, "Lists a book's posted entries by number, a page at a time.", {
+const ENTRIES: Operation = crate::read!("entries", Word::Read, "Lists a book's posted entries dated in a period, by series and then number, a page at a time.", {
     book: BookKind = "Which of the five books.",
+    from: Option<Date> = "Only entries dated on or after this day.",
+    to: Option<Date> = "Only entries dated on or before this day.",
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Entry>);
 
@@ -333,12 +335,18 @@ impl<H: Host + 'static> Entries<'_, H> {
             .await
     }
 
-    /// One page of a book's posted entries by number, from just after the cursor `after`.
-    pub async fn book(&self, org: OrgId, book: BookKind, after: Option<String>) -> Result<Page<Entry>, Error> {
+    /// One page of a book's posted entries dated in the period, by series and then number, from just after the cursor `after`.
+    pub async fn book(
+        &self,
+        org: OrgId,
+        book: BookKind,
+        period: Period,
+        after: Option<String>,
+    ) -> Result<Page<Entry>, Error> {
         self.0
             .read(org, ENTRIES, move |db| {
                 Box::pin(async move {
-                    let items = entries::entries(db, org, book, after.as_deref(), i64::from(PAGE) + 1).await?;
+                    let items = entries::entries(db, org, book, period, after.as_deref(), i64::from(PAGE) + 1).await?;
                     Ok(paged(items, |e| e.number.clone()))
                 })
             })
@@ -365,6 +373,7 @@ async fn posted(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Poste
 fn entry(e: &Entry) -> Json {
     let mut json = map([
         ("number", text(&e.number)),
+        ("series", text(&e.series)),
         ("book", text(e.book.as_str())),
         ("date", text(&e.date.to_string())),
         ("memo", text(&e.memo)),
@@ -402,7 +411,7 @@ async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
     match ask.tool {
         "entries" => {
             let book = BookKind::parse(ask.argument("book").unwrap_or_default())?;
-            let found = entries::entries(ask.db, org, book, after.as_deref(), n).await?;
+            let found = entries::entries(ask.db, org, book, ask.period()?, after.as_deref(), n).await?;
             Ok(rows(&found, entry, |e| e.number.clone()))
         }
         "entry" => {

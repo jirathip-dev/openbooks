@@ -1,7 +1,7 @@
 use openbooks::testing::TestHost;
 use openbooks::{Account, Error, Imported, Line, Openbooks, Posting, Rule, SignedIn, Via};
 use openbooks_core::BookKind::{General, Payments, Purchases, Receipts, Sales};
-use openbooks_core::{AccountType, BookKind, Date, IdempotencyKey, OrgId, Origin};
+use openbooks_core::{AccountType, BookKind, Date, IdempotencyKey, OrgId, Origin, Period};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar};
 
@@ -278,7 +278,11 @@ async fn a_reversal_goes_in_the_same_book_under_the_next_number_and_names_what_i
         common::broke(&missing, Rule::NO_SUCH_ENTRY, Some("ZZ-1")),
         "{missing:?}"
     );
-    let listed = books.entries().book(org, BookKind::Sales, None).await?.items;
+    let listed = books
+        .entries()
+        .book(org, BookKind::Sales, Period::default(), None)
+        .await?
+        .items;
     let numbers: Vec<&str> = listed.iter().map(|e| e.number.as_str()).collect();
     assert_eq!(numbers, ["AR2611-0001", "AR2611-0002"]);
     assert_eq!(ties(&pool, org).await?, (0, 0));
@@ -313,7 +317,10 @@ async fn a_hosts_and_a_packs_entry_post_once_and_read_back_by_book_and_number(po
     let pack = books.entries().post(org, origin("pack-1")?, sale()?, None).await?;
     assert_eq!(pack, "AR2611-0002");
     assert_eq!(via(&pool).await?, ["host", "pack"]);
-    let page = books.entries().book(org, BookKind::Sales, None).await?;
+    let page = books
+        .entries()
+        .book(org, BookKind::Sales, Period::default(), None)
+        .await?;
     assert_eq!(page.items.len(), 2);
     let tool = books.call_tool(org, "entries", &[("book", "sales")]).await?;
     let tool: Value = serde_json::from_str(&tool)?;

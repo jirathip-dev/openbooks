@@ -1,4 +1,4 @@
-use openbooks_core::{OrgId, Refusal, Role, Word};
+use openbooks_core::{Date, OrgId, Period, Refusal, Role, Word};
 use sqlx::PgConnection;
 
 use crate::api::{Mount, Operation, Schema};
@@ -28,6 +28,12 @@ impl Ask<'_> {
     /// The cursor `after` from the last page's next, read back from its hex; absent for the first page.
     pub fn after(&self) -> Result<Option<String>, Error> {
         self.argument("after").map(unhex).transpose()
+    }
+
+    /// The period the call's `from` and `to` days name.
+    pub fn period(&self) -> Result<Period, Error> {
+        let day = |name| self.argument(name).map(Date::parse).transpose();
+        Ok(Period::new(day("from")?, day("to")?)?)
     }
 
     /// The rows a page may fetch: the agent view's 50, and one more to tell there are more.
