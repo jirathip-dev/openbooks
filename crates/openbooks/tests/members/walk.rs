@@ -7,7 +7,7 @@ use super::{Res, Seen};
 
 fn contact(code: &str, host_ref: &Value, bank_account: &Value) -> Value {
     json!({"code": code, "name": "Ann Co", "kind": "customer", "address": null, "email": null, "phone": null,
-        "currency": null, "withholding": null, "tax_id": null, "branch": null, "bank_account": bank_account, "host_ref": host_ref})
+        "currency": null, "withholding": null, "branch": null, "bank_account": bank_account, "host_ref": host_ref})
 }
 
 pub(super) async fn contacts(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> Res<Seen> {
