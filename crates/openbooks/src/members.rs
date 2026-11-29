@@ -13,7 +13,6 @@ use crate::chart::{
     ACCOUNT_ROLES, ACCOUNTS, ADD_DIMENSION, DIMENSIONS, GIVE_ROLE, REMOVE_DIMENSION, RENAME_DIMENSION, REQUIRE,
     SAVE_ACCOUNT, SAVE_TERMS, SAVE_VALUE, SYNC_VALUE, TERMS, VALUES,
 };
-use crate::contacts::{CONTACTS, IDENTITY, SAVE_CONTACT, SET_BANK, SYNC_CONTACT};
 use crate::items::{ITEMS, SAVE_ITEM, SAVE_UNIT, SYNC_ITEM, UNITS};
 use crate::openapi::{Json, map, text};
 use crate::tools::{answer, listing};
@@ -44,11 +43,11 @@ pub const BOOKS: Mount = Mount {
         SYNC_VALUE,
         TERMS,
         SAVE_TERMS,
-        CONTACTS,
-        SAVE_CONTACT,
-        SYNC_CONTACT,
-        IDENTITY,
-        SET_BANK,
+        crate::contacts::CONTACTS,
+        crate::contacts::SAVE_CONTACT,
+        crate::contacts::SYNC_CONTACT,
+        crate::contacts::IDENTITY,
+        crate::contacts::SET_BANK,
         UNITS,
         SAVE_UNIT,
         ITEMS,
@@ -62,9 +61,6 @@ pub const BOOKS: Mount = Mount {
 
 fn serve_books(ask: Ask<'_>) -> Work<'_, Reply> {
     Box::pin(async move {
-        if ask.tool == CONTACTS.name() {
-            return crate::contacts::serve(ask).await;
-        }
         if ask.tool != MEMBERS.name() {
             return crate::chart::serve(ask).await;
         }

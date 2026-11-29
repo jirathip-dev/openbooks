@@ -142,6 +142,9 @@ fn json(c: &Contact) -> Json {
 }
 
 pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
+    if ask.tool != CONTACTS.name() {
+        return Err(Error::NoSuchTool(ask.tool.to_owned()));
+    }
     let (limit, after) = (i64::from(ask.rows()), ask.after()?);
     let rows = contacts::contacts(ask.db, ask.org, after.as_deref(), limit).await?;
     Ok(Reply::Rows(rows.iter().map(|c| (json(c), c.code.clone())).collect()))

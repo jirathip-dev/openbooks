@@ -245,6 +245,6 @@ pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
         "items" => Ok(rows(&items::items(ask.db, org, after, n).await?, item, |i| {
             i.code.clone()
         })),
-        other => Err(Error::NoSuchTool(other.to_owned())),
+        _ => crate::contacts::serve(ask).await,
     }
 }
