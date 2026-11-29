@@ -14,13 +14,14 @@ use crate::chart::{
     ACCOUNT_ROLES, ACCOUNTS, ADD_DIMENSION, DIMENSIONS, GIVE_ROLE, REMOVE_DIMENSION, RENAME_DIMENSION, REQUIRE,
     SAVE_ACCOUNT, SAVE_TERMS, SAVE_VALUE, SYNC_VALUE, TERMS, VALUES,
 };
+use crate::items::{ITEMS, SAVE_ITEM, SAVE_UNIT, SYNC_ITEM, UNITS};
 use crate::openapi::{Json, map, text};
 use crate::tools::{answer, listing};
 use crate::{Ask, Error, Hooks, Host, Kind, Mount, NoPack, Operation, Pack, Page, Reply, Serve, SignedIn, Tools, Work};
 
-type Packs = Arc<BTreeMap<&'static str, Arc<dyn Pack>>>;
+pub(crate) type Packs = Arc<BTreeMap<&'static str, Arc<dyn Pack>>>;
 
-/// The member, chart, dimension, terms, book and series operations, mounted under `books`.
+/// The member, chart, dimension, terms, book, series, unit and item operations, mounted under `books`.
 pub const BOOKS: Mount = Mount {
     key: "books",
     operations: &[
@@ -48,16 +49,19 @@ pub const BOOKS: Mount = Mount {
         SERIES,
         ADD_SERIES,
         SERIES_OFFSET,
+        UNITS,
+        SAVE_UNIT,
+        ITEMS,
+        SAVE_ITEM,
+        SYNC_ITEM,
         TOOLS,
+        CALL_TOOL,
     ],
     serve: serve_books,
 };
 
 fn serve_books(ask: Ask<'_>) -> Work<'_, Reply> {
     Box::pin(async move {
-        if ask.tool == BOOKS_LIST.name() || ask.tool == SERIES.name() {
-            return crate::books::serve(ask).await;
-        }
         if ask.tool != MEMBERS.name() {
             return crate::chart::serve(ask).await;
         }
@@ -99,7 +103,12 @@ const AUDIT: Operation = crate::closed_read!("audit", Word::Approve, "Lists the 
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<AuditRow>);
 
-const TOOLS: Operation = crate::closed_read!("tools", Word::Read, "Lists the tools offered to the caller, as an MCP tool list in JSON; a tool is called at its own route.", {} -> String);
+const TOOLS: Operation = crate::closed_read!("tools", Word::Read, "Lists the tools offered to the caller, as an MCP tool list in JSON; each is called at tool.call.", {} -> String);
+
+const CALL_TOOL: Operation = crate::closed!("tool.call", Word::Read, "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.", {
+    tool: String = "The tool's name, as the tool list gives it.",
+    arguments: Option<String> = "The tool's arguments as one JSON object of text values, by the names its input schema gives; absent for none.",
+} -> String);
 
 /// The books, embedded in a host.
 pub struct Openbooks<H> {
@@ -223,12 +232,12 @@ impl<H: Host + 'static> Openbooks<H> {
 
     /// The tools offered to the person signed in, as the MCP tool list the local and remote servers serve.
     pub async fn tools(&self, org: OrgId) -> Result<String, Error> {
-        Ok(listing(&self.offered(org).await?))
+        Ok(listing(&self.offered(org, TOOLS).await?))
     }
 
     /// Calls an offered tool with its arguments by name through its mount's serve, answered in the agent view: 50 rows, a size cap, free text scrubbed.
     pub async fn call_tool(&self, org: OrgId, tool: &str, arguments: &[(&str, &str)]) -> Result<String, Error> {
-        let offered = self.offered(org).await?;
+        let offered = self.offered(org, CALL_TOOL).await?;
         let op = offered.into_iter().find(|op| op.name() == tool);
         let found = op.and_then(|op| Some((op, self.tools.serve(&op)?)));
         let (op, serve) = found.ok_or_else(|| Error::NoSuchTool(tool.to_owned()))?;
@@ -248,9 +257,9 @@ impl<H: Host + 'static> Openbooks<H> {
         }
     }
 
-    async fn offered(&self, org: OrgId) -> Result<Vec<Operation>, Error> {
+    async fn offered(&self, org: OrgId, route: Operation) -> Result<Vec<Operation>, Error> {
         let (tools, signed) = (Arc::clone(&self.tools), self.call()?.signed);
-        self.read(org, TOOLS, move |db| {
+        self.read(org, route, move |db| {
             Box::pin(async move {
                 let member = members::member_by_user(db, org, signed.user).await?;
                 Ok(member.map_or_else(Vec::new, |m| tools.offered(m.role, &signed)))

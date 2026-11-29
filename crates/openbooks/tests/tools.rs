@@ -35,7 +35,7 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
 }
 
-const READS: [&str; 8] = [
+const READS: [&str; 10] = [
     "members",
     "accounts",
     "account_roles",
@@ -44,6 +44,8 @@ const READS: [&str; 8] = [
     "terms",
     "books",
     "series",
+    "units",
+    "items",
 ];
 
 fn reads_and(more: &[&'static str]) -> Vec<&'static str> {

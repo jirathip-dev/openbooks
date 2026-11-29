@@ -41,4 +41,4 @@ CROSS JOIN (VALUES ('general', 'JV', 1, 'General journal'), ('receipts', 'RV', 2
 
 INSERT INTO ledger.series (org_id, code, book) SELECT org_id, code, kind FROM ledger.book;
 
-INSERT INTO openbooks.schema_version (version) VALUES (7);
+INSERT INTO openbooks.schema_version (version) VALUES (8);

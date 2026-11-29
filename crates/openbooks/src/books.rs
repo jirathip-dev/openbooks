@@ -91,6 +91,9 @@ pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
         let items = books::books(ask.db, ask.org).await?;
         return Ok(Reply::One(Json::List(items.iter().map(book).collect())));
     }
+    if ask.tool != SERIES.name() {
+        return Err(Error::NoSuchTool(ask.tool.to_owned()));
+    }
     let (n, after) = (i64::from(ask.rows()), ask.after()?);
     let items = books::series(ask.db, ask.org, after.as_deref(), n).await?;
     Ok(Reply::Rows(items.iter().map(|s| (series(s), s.code.clone())).collect()))
