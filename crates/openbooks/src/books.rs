@@ -119,7 +119,6 @@ fn series(s: &NumberSeries) -> Json {
     json
 }
 
-/// Makes a new company's five books and their series from its pack's defaults.
 pub(crate) async fn open(db: &mut PgConnection, org: OrgId, pack: &dyn Pack) -> Result<(), Error> {
     let names = pack.books();
     let made: Vec<Book> = (1..)

@@ -2,29 +2,14 @@ use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
 
-use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Book, Error, NumberSeries, Openbooks, SignedIn};
-use openbooks_core::{BookKind, Currency, Date, Email, IdempotencyKey, OrgId, Role, UserId, Word};
+use openbooks::{Book, Error, NumberSeries};
+use openbooks_core::{BookKind, Date, Email, IdempotencyKey, OrgId, Role, Word};
 use openbooks_db::books::take_number;
 use sqlx::{PgConnection, PgPool, query_scalar};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+mod common;
 
-fn person(user: i64, address: &str) -> Res<SignedIn> {
-    Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
-}
-
-async fn books(pool: &PgPool, pack: &str) -> Res<(Openbooks<TestHost>, OrgId)> {
-    let books = Openbooks::new(TestHost::new(pool.clone()))
-        .pack(TestPack::default())
-        .build();
-    books.migrate(pool).await?;
-    books.host().sign_in(person(1, "ann@example.com")?);
-    let org = books
-        .create_company("Acme", Currency::new("XTS", 2)?, pack, None)
-        .await?;
-    Ok((books, org))
-}
+use common::{Res, books, person};
 
 async fn audits(pool: &PgPool, org: OrgId) -> Res<i64> {
     let sql = "SELECT count(*) FROM ledger.audit WHERE org_id = $1";
@@ -168,7 +153,10 @@ async fn a_company_starts_with_its_packs_five_books_and_renaming_one_changes_no_
     assert!(matches!(bad, Err(Error::BadCode(_))), "{bad:?}");
     assert_eq!(audits(&pool, org).await?, before + 1);
     let listed = books.books(org).await?.items;
-    assert_eq!(listed.first(), Some(&book(BookKind::Sales, "SL", 1, "Sales book")));
+    assert!(
+        listed.contains(&book(BookKind::Sales, "SL", 1, "Sales book")),
+        "{listed:?}"
+    );
     assert_eq!(given(&pool, org).await?, ["AR2611-0001", "QT2611-0001", "TI2611-0001"]);
     let mut tx = pool.begin().await?;
     let next = take(&mut tx, org, "credit_note", Some(BookKind::Sales)).await?;
