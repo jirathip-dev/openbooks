@@ -209,7 +209,8 @@
                         "additionalProperties": false,
                         "required": [
                           "code",
-                          "year_offset"
+                          "year_offset",
+                          "imported"
                         ],
                         "properties": {
                           "code": {
@@ -236,6 +237,10 @@
                             "format": "int32",
                             "minimum": 0,
                             "description": "The years its numbers count ahead of the calendar's."
+                          },
+                          "imported": {
+                            "type": "boolean",
+                            "description": "Whether it keeps the numbers of entries imported from before."
                           }
                         }
                       },

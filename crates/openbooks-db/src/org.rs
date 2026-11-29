@@ -33,6 +33,14 @@ pub async fn org_pack(db: &mut PgConnection, org: OrgId) -> Result<Option<String
         .await
 }
 
+/// The code of the currency the company keeps its books in, if there is such a company.
+pub async fn base_currency(db: &mut PgConnection, org: OrgId) -> Result<Option<String>, sqlx::Error> {
+    query_scalar("SELECT base_currency FROM ledger.org WHERE org_id = $1")
+        .bind(org.get())
+        .fetch_optional(db)
+        .await
+}
+
 /// Holds the company's row until the transaction ends, so member writes run one at a time; false if there is none.
 pub async fn lock_org(db: &mut PgConnection, org: OrgId) -> Result<bool, sqlx::Error> {
     let found = query("SELECT 1 FROM ledger.org WHERE org_id = $1 FOR UPDATE")

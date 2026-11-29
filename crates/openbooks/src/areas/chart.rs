@@ -40,6 +40,10 @@ impl Rule {
 /// The roles the core's own postings look an account up by; a pack adds its own.
 pub const CORE_ROLES: &[AccountRole] = &[
     AccountRole {
+        key: "cash",
+        about: "The account cash and bank accounts sit under: only receipts and payments move it.",
+    },
+    AccountRole {
         key: "receivables",
         about: "The control account of what customers owe.",
     },

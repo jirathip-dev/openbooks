@@ -34,7 +34,7 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
 }
 
-const READS: [&str; 10] = [
+const READS: [&str; 12] = [
     "books",
     "series",
     "accounts",
@@ -42,6 +42,8 @@ const READS: [&str; 10] = [
     "dimensions",
     "dimension_values",
     "terms",
+    "entries",
+    "entry",
     "units",
     "items",
     "members",
@@ -97,7 +99,7 @@ fn company_wide_reports_start_off_and_a_switch_turns_one_on_or_a_tool_off() -> R
     let tools = tools.switch("report", true)?.switch("members", false)?;
     assert_eq!(
         names(&tools, Role::Viewer, &viewer),
-        [&READS[..9], &["report"]].concat()
+        [&READS[..11], &["report"]].concat()
     );
     assert!(matches!(tools.switch("nothing", true), Err(Error::NoSuchTool(_))));
     Ok(())
