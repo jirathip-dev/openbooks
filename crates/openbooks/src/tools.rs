@@ -119,19 +119,21 @@ pub(crate) fn answer(reply: Reply) -> String {
     }
 }
 
-fn agent_page(mut items: Vec<(Json, String)>) -> String {
-    let more = items.len() > usize::from(ROWS);
-    items.truncate(usize::from(ROWS));
+fn agent_page(items: Vec<(Json, String)>) -> String {
+    let mut more = items.len() > usize::from(ROWS);
     let mut size = 0;
-    let fits = items.iter().take_while(|item| {
-        size += render(&scrub(item.0.clone())).len();
-        size <= SIZE
-    });
-    let kept = fits.count().max(1).min(items.len());
-    let more = more || kept < items.len();
-    items.truncate(kept);
-    let next = items.last().filter(|_| more).map(|(_, cursor)| text(&hex(cursor)));
-    let mut page = map([("items", Json::List(items.into_iter().map(|(i, _)| scrub(i)).collect()))]);
+    let mut kept: Vec<(Json, String)> = Vec::new();
+    for (item, cursor) in items.into_iter().take(usize::from(ROWS)) {
+        let item = scrub(item);
+        size += render(&item).len();
+        if size > SIZE && !kept.is_empty() {
+            more = true;
+            break;
+        }
+        kept.push((item, cursor));
+    }
+    let next = kept.last().filter(|_| more).map(|(_, cursor)| text(&hex(cursor)));
+    let mut page = map([("items", Json::List(kept.into_iter().map(|(i, _)| i).collect()))]);
     if let Some(next) = next {
         page = page.with("next", next);
     }
