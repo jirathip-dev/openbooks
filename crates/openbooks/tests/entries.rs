@@ -179,7 +179,7 @@ async fn each_books_rule_refuses_a_wrong_entry_and_a_right_one_takes_its_books_n
         let posted = post(&books, org, number, posting(book, &lines)?).await?;
         assert_eq!(posted, number);
     }
-    assert_eq!(ties(&pool, org).await?, (400, -200));
+    assert_eq!(ties(&pool, org).await?, [(400, 400), (-200, -200)]);
     Ok(())
 }
 
@@ -247,7 +247,7 @@ async fn an_import_run_twice_writes_once_and_a_changed_entry_is_refused(pool: Pg
         let out = books.import_entries(org, series.to_owned(), vec![entry]).await;
         assert!(common::broke(&out, rule, Some(subject)), "{out:?}");
     }
-    assert_eq!(ties(&pool, org).await?, (800, 0));
+    assert_eq!(ties(&pool, org).await?, [(800, 800), (0, 0)]);
     Ok(())
 }
 
@@ -281,7 +281,7 @@ async fn a_reversal_goes_in_the_same_book_under_the_next_number_and_names_what_i
     let listed = books.entries().book(org, BookKind::Sales, None).await?.items;
     let numbers: Vec<&str> = listed.iter().map(|e| e.number.as_str()).collect();
     assert_eq!(numbers, ["AR2611-0001", "AR2611-0002"]);
-    assert_eq!(ties(&pool, org).await?, (0, 0));
+    assert_eq!(ties(&pool, org).await?, [(0, 0), (0, 0)]);
     Ok(())
 }
 
@@ -325,7 +325,7 @@ async fn a_hosts_and_a_packs_entry_post_once_and_read_back_by_book_and_number(po
         one.pointer("/lines/items/0"),
         Some(&json!({"account": "1100", "currency": "XTS", "amount": 700, "base": 700}))
     );
-    assert_eq!(ties(&pool, org).await?, (1400, 0));
+    assert_eq!(ties(&pool, org).await?, [(1400, 1400), (0, 0)]);
     Ok(())
 }
 
@@ -371,6 +371,6 @@ async fn every_entries_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<(
         };
         log.one_more(&books, org, op, record, None, Some(after)).await?;
     }
-    assert_eq!(ties(&pool, org).await?, (700, 0));
+    assert_eq!(ties(&pool, org).await?, [(700, 700), (0, 0)]);
     Ok(())
 }
