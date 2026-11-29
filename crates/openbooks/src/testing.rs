@@ -166,7 +166,7 @@ impl TaxPack for TestTax {
         let mut lines = self.document_tax(settled)?;
         for code in withheld {
             if *code != WITHHELD.code {
-                return Err(Refusal::UnknownTaxCode);
+                return Err(Refusal::UNKNOWN_TAX_CODE);
             }
             let taxable = settled.taxable(None)?;
             let tax = taxable.share(BasisPoints(300))?;
@@ -182,7 +182,7 @@ impl TaxPack for TestTax {
     fn check_party(&self, party: &Party) -> Result<(), Refusal> {
         match &party.tax_id {
             Some(id) if !id.trim().is_empty() => Ok(()),
-            _ => Err(Refusal::Party("the test pack needs the party's tax id")),
+            _ => Err(Refusal::Rule("the test pack needs the party's tax id")),
         }
     }
 

@@ -1,7 +1,66 @@
-use openbooks_core::{AccountType, Date, OrgId};
+use openbooks_core::{AccountType, Date, Field, OrgId, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::audit::Record;
+use crate::schema::refused;
+
+const ACCOUNT_STATE: &str = "SELECT (to_jsonb(a) - 'org_id' || jsonb_build_object('requires', (SELECT jsonb_agg(k.slot ORDER BY k.slot) \
+     FROM ledger.account_dimension r JOIN ledger.dimension k USING (org_id, kind_id) \
+     WHERE r.org_id = a.org_id AND r.account_id = a.account_id AND r.required AND NOT k.removed)))::text \
+     FROM ledger.account a WHERE org_id = $1 AND code = $2";
+
+const ROLE_STATE: &str = "SELECT jsonb_agg(jsonb_build_object('from', r.from_date, 'account', a.code) ORDER BY r.from_date)::text \
+     FROM ledger.account_role r JOIN ledger.account a USING (org_id, account_id) WHERE r.org_id = $1 AND r.role = $2 \
+     HAVING count(*) > 0";
+
+const DIMENSIONS_STATE: &str = "SELECT jsonb_agg(jsonb_build_object('slot', slot, 'name', name) ORDER BY slot)::text \
+     FROM ledger.dimension WHERE org_id = $1 AND NOT removed";
+
+const VALUE_STATE: &str = "SELECT (to_jsonb(v) - 'org_id')::text FROM ledger.dimension_value v \
+     JOIN ledger.dimension k ON k.org_id = v.org_id AND k.kind_id = v.kind_id AND NOT k.removed \
+     WHERE v.org_id = $1 AND k.slot = $2 AND v.code = $3";
+
+const SYNCED_STATE: &str = "SELECT (to_jsonb(v) - 'org_id')::text FROM ledger.dimension_value v \
+     JOIN ledger.dimension k ON k.org_id = v.org_id AND k.kind_id = v.kind_id AND NOT k.removed \
+     WHERE v.org_id = $1 AND k.slot = $2 AND v.host_ref = $3";
+
+const TERMS_STATE: &str = "SELECT (to_jsonb(t) - 'org_id')::text FROM ledger.terms t WHERE org_id = $1 AND code = $2";
+
+/// An account by code, with the dimension kinds it requires, as the audit log files it.
+pub fn account_record(code: &str) -> Record {
+    Record::new(format!("account:{code}"), ACCOUNT_STATE).text(code)
+}
+
+/// Which accounts play a role from which day, as the audit log files it.
+pub fn role_record(role: &str) -> Record {
+    Record::new(format!("role:{role}"), ROLE_STATE).text(role)
+}
+
+/// The company's dimension kinds, as the audit log files them.
+pub fn dimensions_record() -> Record {
+    Record::new("dimensions".to_owned(), DIMENSIONS_STATE)
+}
+
+/// A value of the kind in a slot by its code, as the audit log files it.
+pub fn value_record(at: u16, code: &str) -> Record {
+    let key = format!("value:{at}:{code}");
+    Record::new(key, VALUE_STATE)
+        .whole(i16::try_from(at).unwrap_or_default())
+        .text(code)
+}
+
+/// A value of the kind in a slot by the host's reference, as the audit log files it.
+pub fn synced_value_record(at: u16, host_ref: &str) -> Record {
+    let key = format!("value:{at}:host:{host_ref}");
+    Record::new(key, SYNCED_STATE)
+        .whole(i16::try_from(at).unwrap_or_default())
+        .text(host_ref)
+}
+
+/// A payment term by code, as the audit log files it.
+pub fn terms_record(code: &str) -> Record {
+    Record::new(format!("terms:{code}"), TERMS_STATE).text(code)
+}
 
 /// One account of a company's chart, by its code.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -399,4 +458,78 @@ pub async fn terms(
         active,
     });
     Ok(terms.collect())
+}
+
+fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+    Field { name, about, schema }
+}
+
+impl Shape for Account {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The account's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field("account_type", "What it holds.", AccountType::schema()),
+            field(
+                "parent",
+                "The code of the account it sits under.",
+                Option::<String>::schema(),
+            ),
+            field("active", "Whether new lines may use it.", bool::schema()),
+            field(
+                "currency",
+                "The one currency it is kept in.",
+                Option::<String>::schema(),
+            ),
+        ])
+    }
+}
+
+impl Shape for RoleAccount {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("role", "The role's key.", String::schema()),
+            field("from", "The day the account took it on.", Date::schema()),
+            field("account", "The account's code.", String::schema()),
+        ])
+    }
+}
+
+impl Shape for Dimension {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("slot", "The kind's slot, 1 to 3.", u16::schema()),
+            field("name", "Its name.", String::schema()),
+        ])
+    }
+}
+
+impl Shape for DimensionValue {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The value's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field("active", "Whether new lines may carry it.", bool::schema()),
+            field(
+                "host_ref",
+                "The host's reference, when the host keeps it.",
+                Option::<String>::schema(),
+            ),
+        ])
+    }
+}
+
+impl Shape for Terms {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The term's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field(
+                "days",
+                "How many days after the document's date it is due.",
+                u16::schema(),
+            ),
+            field("active", "Whether new documents may use it.", bool::schema()),
+        ])
+    }
 }

@@ -1,27 +1,38 @@
 use openbooks_core::{BookKind, IdempotencyKey, OrgId, Word};
-use openbooks_db::audit::Record;
-use openbooks_db::books::{self, Book, NumberSeries};
+use openbooks_db::books;
+pub use openbooks_db::books::{Book, NumberSeries};
 use sqlx::PgConnection;
 
-use crate::members::{PAGE, paged};
+use crate::kernel::{PAGE, paged};
 use crate::openapi::{Json, map, text};
-use crate::{Ask, Error, Field, Host, Openbooks, Operation, Pack, Page, Reply, Schema, Shape};
+use crate::{Area, Ask, Error, Host, Openbooks, Operation, Pack, Page, Reply, Rule, Work};
 
-pub(crate) const BOOKS_LIST: Operation =
+pub(super) const AREA: Area = Area::of(&[BOOKS_LIST, SAVE_BOOK, SERIES, ADD_SERIES, SERIES_OFFSET])
+    .serve(serve)
+    .open(open);
+
+impl Rule {
+    pub const BAD_CODE: Self = Self::new("a code is letters and digits, not {}");
+    pub const DOCUMENT_HAS_SERIES: Self = Self::new("{} has its own series already");
+    pub const NO_SUCH_SERIES: Self = Self::new("the company has no series {}");
+    pub const SERIES_NUMBERED: Self = Self::new("series {} has given numbers: its year offset stays");
+}
+
+const BOOKS_LIST: Operation =
     crate::read!("books", Word::Read, "Lists the company's five books in its order.", {} -> Page<Book>);
 
-pub(crate) const SAVE_BOOK: Operation = crate::closed!("book.save", Word::Approve, "Gives a book its code, place and name; the numbers it gave keep theirs.", {
+const SAVE_BOOK: Operation = crate::closed!("book.save", Word::Approve, "Gives a book its code, place and name; the numbers it gave keep theirs.", {
     kind: BookKind = "Which of the five books.",
     code: String = "Its code, letters and digits, unique among the books.",
     order: u16 = "Its place in the list, from 1.",
     name: String = "Its name.",
 } -> ());
 
-pub(crate) const SERIES: Operation = crate::read!("series", Word::Read, "Lists the company's number series by code, a page at a time.", {
+const SERIES: Operation = crate::read!("series", Word::Read, "Lists the company's number series by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<NumberSeries>);
 
-pub(crate) const ADD_SERIES: Operation = crate::closed!("series.add", Word::Approve, "Gives a document kind its own number series, in a book if the kind posts.", {
+const ADD_SERIES: Operation = crate::closed!("series.add", Word::Approve, "Gives a document kind its own number series, in a book if the kind posts.", {
     code: String = "The series' code, letters and digits, unique among the series.",
     document: String = "The document kind it numbers.",
     book: Option<BookKind> = "The book the kind posts in; absent for a kind that posts nothing.",
@@ -29,64 +40,24 @@ pub(crate) const ADD_SERIES: Operation = crate::closed!("series.add", Word::Appr
 } -> ())
 .creates();
 
-pub(crate) const SERIES_OFFSET: Operation = crate::closed!("series.offset", Word::Approve, "Sets the years a series' numbers count ahead, until it gives its first number.", {
+const SERIES_OFFSET: Operation = crate::closed!("series.offset", Word::Approve, "Sets the years a series' numbers count ahead, until it gives its first number.", {
     code: String = "The series' code.",
     year_offset: u16 = "The years its numbers count ahead of the calendar's.",
 } -> ());
-
-fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
-    Field { name, about, schema }
-}
-
-impl Shape for BookKind {
-    fn schema() -> Schema {
-        Schema::Words(BookKind::ALL.map(BookKind::as_str).to_vec())
-    }
-}
-
-impl Shape for Book {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("kind", "Which of the five books.", BookKind::schema()),
-            field("code", "Its code.", String::schema()),
-            field("order", "Its place in the list.", u16::schema()),
-            field("name", "Its name.", String::schema()),
-        ])
-    }
-}
-
-impl Shape for NumberSeries {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("code", "The series' code, the start of each number.", String::schema()),
-            field(
-                "book",
-                "The book it numbers for; absent for a kind that posts nothing.",
-                Option::<BookKind>::schema(),
-            ),
-            field(
-                "document",
-                "The document kind it is kept for; absent for its book's own.",
-                Option::<String>::schema(),
-            ),
-            field(
-                "year_offset",
-                "The years its numbers count ahead of the calendar's.",
-                u16::schema(),
-            ),
-        ])
-    }
-}
 
 fn code(code: &str) -> Result<(), Error> {
     if !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric()) {
         Ok(())
     } else {
-        Err(Error::BadCode(code.to_owned()))
+        Err(Rule::BAD_CODE.broken_by(format!("{code:?}")))
     }
 }
 
-pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
+fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
+    Box::pin(answer(ask))
+}
+
+async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
     if ask.tool == BOOKS_LIST.name() {
         let items = books::books(ask.db, ask.org).await?;
         return Ok(Reply::One(Json::List(items.iter().map(book).collect())));
@@ -122,7 +93,11 @@ fn series(s: &NumberSeries) -> Json {
     json
 }
 
-pub(crate) async fn open(db: &mut PgConnection, org: OrgId, pack: &dyn Pack) -> Result<(), Error> {
+fn open<'c>(db: &'c mut PgConnection, org: OrgId, pack: &'c dyn Pack) -> Work<'c, ()> {
+    Box::pin(start(db, org, pack))
+}
+
+async fn start(db: &mut PgConnection, org: OrgId, pack: &dyn Pack) -> Result<(), Error> {
     let names = pack.books();
     let made: Vec<Book> = (1..)
         .zip(BookKind::ALL)
@@ -162,10 +137,10 @@ impl<H: Host + 'static> Openbooks<H> {
     pub async fn save_book(&self, org: OrgId, book: Book) -> Result<(), Error> {
         code(&book.code)?;
         let detail = format!("{} {} {} {}", book.kind.as_str(), book.code, book.order, book.name);
-        self.write(org, SAVE_BOOK, Record::Book(book.kind), detail, None, move |db| {
+        self.write(org, SAVE_BOOK, books::book_record(book.kind), detail, None, move |db| {
             Box::pin(async move {
                 match books::book_with_code(db, org, &book.code).await? {
-                    Some(kind) if kind != book.kind => Err(Error::CodeTaken(book.code)),
+                    Some(kind) if kind != book.kind => Err(Rule::CODE_TAKEN.broken_by(book.code)),
                     _ => Ok(books::save_book(db, org, &book).await?),
                 }
             })
@@ -199,14 +174,14 @@ impl<H: Host + 'static> Openbooks<H> {
             "{code} {document} {} +{year_offset}",
             book.map_or("no book", BookKind::as_str)
         );
-        let record = Record::Series(code.clone());
+        let record = books::series_record(&code);
         self.write(org, ADD_SERIES, record, detail, key, move |db| {
             Box::pin(async move {
                 if books::series_by_code(db, org, &code).await?.is_some() {
-                    return Err(Error::CodeTaken(code));
+                    return Err(Rule::CODE_TAKEN.broken_by(code));
                 }
                 if books::series_for(db, org, &document).await?.is_some() {
-                    return Err(Error::DocumentHasSeries(document));
+                    return Err(Rule::DOCUMENT_HAS_SERIES.broken_by(document));
                 }
                 let series = NumberSeries {
                     code,
@@ -223,14 +198,14 @@ impl<H: Host + 'static> Openbooks<H> {
     /// Sets the years a series' numbers count ahead; once it has given a number, they stay.
     pub async fn set_year_offset(&self, org: OrgId, code: String, year_offset: u16) -> Result<(), Error> {
         let detail = format!("{code} +{year_offset}");
-        let record = Record::Series(code.clone());
+        let record = books::series_record(&code);
         self.write(org, SERIES_OFFSET, record, detail, None, move |db| {
             Box::pin(async move {
                 if books::series_by_code(db, org, &code).await?.is_none() {
-                    return Err(Error::NoSuchSeries(code));
+                    return Err(Rule::NO_SUCH_SERIES.broken_by(code));
                 }
                 if books::numbered(db, org, &code).await? {
-                    return Err(Error::SeriesNumbered(code));
+                    return Err(Rule::SERIES_NUMBERED.broken_by(code));
                 }
                 Ok(books::set_year_offset(db, org, &code, year_offset).await?)
             })

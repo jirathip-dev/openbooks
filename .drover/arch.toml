@@ -1,9 +1,27 @@
-frozen = [".github/workflows/ci.yml"]
-shared = ["Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md"]
+frozen = [".github/workflows/ci.yml", "crates/openbooks-core/src/refusal.rs", "crates/openbooks/src/error.rs"]
+shared = [
+    "Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md", "crates/openbooks-db/src/members.rs",
+    "crates/openbooks/src/api.rs", "crates/openbooks/src/openapi.rs", "crates/*/tests/**",
+]
+generated = [
+    "crates/openbooks-core/src/lib.rs",
+    "crates/openbooks-db/src/lib.rs",
+    "crates/openbooks/src/lib.rs",
+    "crates/openbooks/src/areas.rs",
+]
+generate = "sh ci/gen.sh"
 
 [[collect]]
 dir = "migrations"
 glob = "*.sql"
+
+[[collect]]
+dir = "crates/openbooks/src/areas"
+glob = "*.rs"
+
+[[collect]]
+dir = "surface/books"
+glob = "*.json"
 
 [[collect]]
 dir = "templates"
@@ -123,6 +141,19 @@ paths = ["crates/openbooks-core/**"]
 reason = "no float in the core: money, rates and quantities are whole numbers in fixed point"
 comments = true
 
+[[ban]]
+pattern = "areas::"
+paths = ["crates/openbooks/src/**"]
+except = ["crates/openbooks/src/lib.rs"]
+reason = "the kernel names no area and an area names no other: areas meet in the database crate"
+comments = true
+
+[[ban]]
+pattern = "super::"
+paths = ["crates/openbooks/src/areas/*.rs"]
+reason = "the kernel names no area and an area names no other: areas meet in the database crate"
+comments = true
+
 [[size]]
 paths = ["crates/*/src/**/*.rs", "crates/*/tests/**/*.rs", "packs/*/src/**/*.rs"]
 max_file_lines = 600
@@ -132,6 +163,18 @@ max_fn_lines = 60
 paths = ["web/src/**/*.ts", "packs/*/web/src/**/*.ts"]
 max_file_lines = 400
 max_fn_lines = 60
+
+[[size]]
+paths = ["crates/openbooks-db/src/members.rs"]
+max_file_lines = 200
+
+[[size]]
+paths = ["crates/openbooks/src/api.rs"]
+max_file_lines = 220
+
+[[size]]
+paths = ["crates/openbooks/src/openapi.rs"]
+max_file_lines = 300
 
 [[size]]
 paths = [".drover/arch.toml"]

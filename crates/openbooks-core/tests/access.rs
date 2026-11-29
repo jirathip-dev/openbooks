@@ -19,10 +19,10 @@ fn a_role_reads_back_from_its_name_and_an_email_is_kept_in_lower_case() -> Resul
     for role in Role::ALL {
         assert_eq!(Role::parse(role.as_str())?, role);
     }
-    assert_eq!(Role::parse("admin"), Err(Refusal::BadRole));
+    assert_eq!(Role::parse("admin"), Err(Refusal::BAD_ROLE));
     assert_eq!(Email::new(" Ann@Example.COM ")?.as_str(), "ann@example.com");
     for bad in ["", "ann", "@example.com", "ann@example", "ann@b@example.com"] {
-        assert_eq!(Email::new(bad), Err(Refusal::BadEmail), "{bad}");
+        assert_eq!(Email::new(bad), Err(Refusal::BAD_EMAIL), "{bad}");
     }
     Ok(())
 }

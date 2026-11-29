@@ -1,7 +1,22 @@
-use openbooks_core::{BookKind, Date, OrgId};
+use openbooks_core::{BookKind, Date, Field, OrgId, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::audit::Record;
+use crate::schema::refused;
+
+const BOOK_STATE: &str = "SELECT (to_jsonb(b) - 'org_id')::text FROM ledger.book b WHERE org_id = $1 AND kind = $2";
+
+const SERIES_STATE: &str = "SELECT (to_jsonb(s) - 'org_id')::text FROM ledger.series s WHERE org_id = $1 AND code = $2";
+
+/// One of the five books by kind, as the audit log files it.
+pub fn book_record(kind: BookKind) -> Record {
+    Record::new(format!("book:{}", kind.as_str()), BOOK_STATE).text(kind.as_str())
+}
+
+/// A number series by code, as the audit log files it.
+pub fn series_record(code: &str) -> Record {
+    Record::new(format!("series:{code}"), SERIES_STATE).text(code)
+}
 
 /// One of the company's five books: its kind, and the code, place and name the company gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,4 +246,42 @@ pub async fn take_number(
         .execute(db)
         .await?;
     Ok(Some(number))
+}
+
+fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+    Field { name, about, schema }
+}
+
+impl Shape for Book {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("kind", "Which of the five books.", BookKind::schema()),
+            field("code", "Its code.", String::schema()),
+            field("order", "Its place in the list.", u16::schema()),
+            field("name", "Its name.", String::schema()),
+        ])
+    }
+}
+
+impl Shape for NumberSeries {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The series' code, the start of each number.", String::schema()),
+            field(
+                "book",
+                "The book it numbers for; absent for a kind that posts nothing.",
+                Option::<BookKind>::schema(),
+            ),
+            field(
+                "document",
+                "The document kind it is kept for; absent for its book's own.",
+                Option::<String>::schema(),
+            ),
+            field(
+                "year_offset",
+                "The years its numbers count ahead of the calendar's.",
+                u16::schema(),
+            ),
+        ])
+    }
 }

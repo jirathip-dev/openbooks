@@ -1,11 +1,14 @@
 use std::fs;
 use std::path::Path;
+use std::slice;
 
-use openbooks::{BOOKS, Mount, Never, Operation, Page};
+use openbooks::{Area, BOOKS, Mount, Never, Operation, Page};
 use openbooks_core::{Email, Word};
 use serde_json::{Value, json};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+mod common;
+
+use common::Res;
 
 const WORDS: [&str; 5] = ["read", "reports", "draft", "approve", "own"];
 
@@ -140,69 +143,46 @@ const MEMBERS: &str = "/paths/~1books~1{org}~1members/get";
 const MEMBER: &str =
     "/paths/~1books~1{org}~1members/get/responses/200/content/application~1json/schema/properties/items/items";
 
-const DECLARED: [(&str, &str, bool); 31] = [
-    ("account.require", "approve", false),
-    ("account.role", "approve", false),
-    ("account.save", "approve", false),
-    ("account_roles", "read", true),
-    ("accounts", "read", true),
-    ("audit", "approve", false),
-    ("book.save", "approve", false),
-    ("books", "read", true),
-    ("dimension.add", "approve", false),
-    ("dimension.remove", "approve", false),
-    ("dimension.rename", "approve", false),
-    ("dimension_value.save", "approve", false),
-    ("dimension_value.sync", "approve", false),
-    ("dimension_values", "read", true),
-    ("dimensions", "read", true),
-    ("item.save", "approve", false),
-    ("item.sync", "approve", false),
-    ("items", "read", true),
-    ("member.add", "own", false),
-    ("member.remove", "own", false),
-    ("member.role", "own", false),
-    ("members", "read", true),
-    ("series", "read", true),
-    ("series.add", "approve", false),
-    ("series.offset", "approve", false),
-    ("terms", "read", true),
-    ("terms.save", "approve", false),
-    ("tool.call", "read", false),
-    ("tools", "read", false),
-    ("unit.save", "approve", false),
-    ("units", "read", true),
-];
-
 #[test]
-fn the_books_document_passes_the_shape_check_and_is_the_one_under_surface() -> Res<()> {
+fn the_books_document_passes_the_shape_check_and_each_areas_is_the_one_under_surface() -> Res<()> {
     let doc = books()?;
     assert_eq!(check(&doc), Vec::<String>::new());
-    let ops = pointed(&doc, "/paths");
-    let declared: Vec<(&str, &str, bool)> = ops
-        .as_object()
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, m)| m.as_object().into_iter().flatten())
-        .map(|(_, op)| {
-            let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or_default();
-            (
-                field("operationId"),
-                field("x-openbooks-word"),
-                pointed(op, "/x-openbooks-tool") == true,
-            )
-        })
-        .collect();
-    assert_eq!(declared, DECLARED);
-    let surface = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../surface/books.openapi.json");
-    let written = fs::read_to_string(&surface).unwrap_or_default();
-    if written != BOOKS.openapi() {
-        fs::write(&surface, BOOKS.openapi())?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let surface = root.join("../../surface/books");
+    fs::create_dir_all(&surface)?;
+    let mut stale = Vec::new();
+    for area in BOOKS.areas {
+        let file = surface.join(format!("{}.openapi.json", area.name()));
+        let doc = Mount {
+            key: BOOKS.key,
+            areas: slice::from_ref(area),
+        }
+        .openapi();
+        if fs::read_to_string(&file).unwrap_or_default() != doc {
+            fs::write(&file, doc)?;
+            stale.push(area.name());
+        }
+        let writes = common::writes(area.name());
+        let tested = root.join(format!("tests/{}.rs", area.name())).exists();
+        assert!(
+            writes.is_empty() || tested,
+            "{} declares writes and has no tests/{0}.rs",
+            area.name()
+        );
     }
     assert!(
-        written == BOOKS.openapi(),
-        "surface/books.openapi.json was stale: rewritten, commit it"
+        stale.is_empty(),
+        "surface/books/ was stale for {stale:?}: rewritten, commit it"
     );
+    let owned: Vec<String> = BOOKS
+        .areas
+        .iter()
+        .map(|a| format!("{}.openapi.json", a.name()))
+        .collect();
+    for entry in fs::read_dir(&surface)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        assert!(owned.contains(&name), "surface/books/{name} is no area's document");
+    }
     Ok(())
 }
 
@@ -251,22 +231,16 @@ fn the_check_fails_a_planted_violation_of_each_rule() -> Res<()> {
 const LEAKS: Operation = openbooks::read!("leak", Word::Read, "Answers a secret.", {} -> Never<String>);
 const SHOWS: Operation = openbooks::closed!("show", Word::Own, "Shows a secret to a person.", {} -> Never<String>);
 const QUIET: Operation = openbooks::write!("quiet", Word::Draft, "", { email: Email = "" } -> Page<String>);
+const LEAKING: Area = Area::of(&[LEAKS]);
+const SHOWING: Area = Area::of(&[SHOWS]);
+const QUIETED: Area = Area::of(&[QUIET]);
 
 #[test]
 fn a_declared_tool_answering_a_never_field_or_lacking_descriptions_fails_and_a_closed_one_may_answer_it() -> Res<()> {
-    let doc = |operations| {
-        serde_json::from_str::<Value>(
-            &Mount {
-                key: "t",
-                operations,
-                serve: BOOKS.serve,
-            }
-            .openapi(),
-        )
-    };
-    assert_eq!(rules(&doc(&[LEAKS])?), ["never"]);
-    assert_eq!(check(&doc(&[SHOWS])?), Vec::<String>::new());
-    assert_eq!(rules(&doc(&[QUIET])?), ["description"]);
-    assert_eq!(check(&doc(&[QUIET])?).len(), 2, "{:?}", check(&doc(&[QUIET])?));
+    let doc = |areas| serde_json::from_str::<Value>(&Mount { key: "t", areas }.openapi());
+    assert_eq!(rules(&doc(&[LEAKING])?), ["never"]);
+    assert_eq!(check(&doc(&[SHOWING])?), Vec::<String>::new());
+    assert_eq!(rules(&doc(&[QUIETED])?), ["description"]);
+    assert_eq!(check(&doc(&[QUIETED])?).len(), 2, "{:?}", check(&doc(&[QUIETED])?));
     Ok(())
 }

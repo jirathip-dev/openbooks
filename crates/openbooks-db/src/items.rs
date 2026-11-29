@@ -1,7 +1,30 @@
-use openbooks_core::{ItemKind, OrgId, Quantity};
+use openbooks_core::{Field, ItemKind, OrgId, Quantity, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::audit::Record;
+use crate::schema::refused;
+
+const ITEM_STATE: &str = "SELECT (to_jsonb(i) - 'org_id')::text FROM ledger.item i WHERE org_id = $1 AND code = $2";
+
+const SYNCED_STATE: &str =
+    "SELECT (to_jsonb(i) - 'org_id')::text FROM ledger.item i WHERE org_id = $1 AND host_ref = $2";
+
+const UNIT_STATE: &str = "SELECT (to_jsonb(u) - 'org_id')::text FROM ledger.unit u WHERE org_id = $1 AND code = $2";
+
+/// An item by code, as the audit log files it.
+pub fn item_record(code: &str) -> Record {
+    Record::new(format!("item:{code}"), ITEM_STATE).text(code)
+}
+
+/// An item by the host's reference, as the audit log files it.
+pub fn synced_item_record(host_ref: &str) -> Record {
+    Record::new(format!("item:host:{host_ref}"), SYNCED_STATE).text(host_ref)
+}
+
+/// A unit by code, as the audit log files it.
+pub fn unit_record(code: &str) -> Record {
+    Record::new(format!("unit:{code}"), UNIT_STATE).text(code)
+}
 
 /// A unit the company counts goods and services in, by its code.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,4 +238,56 @@ pub async fn units(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|(code, name)| Unit { code, name }).collect())
+}
+
+fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+    Field { name, about, schema }
+}
+
+impl Shape for Unit {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The unit's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+        ])
+    }
+}
+
+impl Shape for Item {
+    fn schema() -> Schema {
+        let maybe = Option::<String>::schema;
+        Schema::Object(vec![
+            field("code", "The item's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field(
+                "kind",
+                "Whether it is stock, non-stock goods or a service.",
+                ItemKind::schema(),
+            ),
+            field("unit", "The code of the unit it is counted in.", String::schema()),
+            field("sales_account", "The account a sale of it goes to by default.", maybe()),
+            field(
+                "purchase_account",
+                "The account a purchase of it goes to by default.",
+                maybe(),
+            ),
+            field("sales_tax", "The tax code a sale of it carries by default.", maybe()),
+            field(
+                "purchase_tax",
+                "The tax code a purchase of it carries by default.",
+                maybe(),
+            ),
+            field(
+                "weight",
+                "The weight of one unit in kilograms.",
+                Option::<Quantity>::schema(),
+            ),
+            field(
+                "volume",
+                "The volume of one unit in litres.",
+                Option::<Quantity>::schema(),
+            ),
+            field("host_ref", "The host's reference, when the host keeps it.", maybe()),
+        ])
+    }
 }

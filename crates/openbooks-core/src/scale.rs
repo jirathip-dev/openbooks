@@ -1,4 +1,8 @@
-use crate::Refusal;
+use crate::{Refusal, Scalar, Schema, Shape};
+
+impl Refusal {
+    pub const BAD_RATE: Self = Self::Rule("a rate is above zero, and one between a currency and itself");
+}
 
 /// An exchange rate in fixed point with eight places, above zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -14,7 +18,7 @@ impl Rate {
         if units > 0 {
             Ok(Self(units))
         } else {
-            Err(Refusal::BadRate)
+            Err(Refusal::BAD_RATE)
         }
     }
 
@@ -42,13 +46,19 @@ impl Quantity {
 }
 
 pub(crate) fn div_round(numerator: i128, denominator: i128) -> Result<i64, Refusal> {
-    let quotient = numerator.checked_div(denominator).ok_or(Refusal::Overflow)?;
-    let remainder = numerator.checked_rem(denominator).ok_or(Refusal::Overflow)?;
+    let quotient = numerator.checked_div(denominator).ok_or(Refusal::OVERFLOW)?;
+    let remainder = numerator.checked_rem(denominator).ok_or(Refusal::OVERFLOW)?;
     let away = remainder.unsigned_abs().saturating_mul(2) >= denominator.unsigned_abs();
     let rounded = if away {
         quotient + numerator.signum() * denominator.signum()
     } else {
         quotient
     };
-    i64::try_from(rounded).map_err(|_| Refusal::Overflow)
+    i64::try_from(rounded).map_err(|_| Refusal::OVERFLOW)
+}
+
+impl Shape for Quantity {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::integer("int64", 0).scaled(Quantity::SCALE))
+    }
 }

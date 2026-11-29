@@ -2,9 +2,10 @@ use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
 
-use openbooks::{Book, Error, NumberSeries};
+use openbooks::{Book, Error, NumberSeries, Rule};
 use openbooks_core::{BookKind, Date, Email, IdempotencyKey, OrgId, Role, Word};
 use openbooks_db::books::take_number;
+use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, query_scalar};
 
 mod common;
@@ -148,9 +149,9 @@ async fn a_company_starts_with_its_packs_five_books_and_renaming_one_changes_no_
         .save_book(org, book(BookKind::Sales, "SL", 1, "Sales book"))
         .await?;
     let taken = books.save_book(org, book(BookKind::General, "SL", 2, "General")).await;
-    assert!(matches!(&taken, Err(Error::CodeTaken(c)) if c == "SL"), "{taken:?}");
+    assert!(common::broke(&taken, Rule::CODE_TAKEN, Some("SL")), "{taken:?}");
     let bad = books.save_book(org, book(BookKind::General, "J-V", 2, "General")).await;
-    assert!(matches!(bad, Err(Error::BadCode(_))), "{bad:?}");
+    assert!(common::broke(&bad, Rule::BAD_CODE, Some("\"J-V\"")), "{bad:?}");
     assert_eq!(audits(&pool, org).await?, before + 1);
     let listed = books.books(org).await?.items;
     assert!(
@@ -195,16 +196,16 @@ async fn two_series_cannot_share_a_code_and_a_year_offset_stays_once_numbers_are
     let shared = books
         .add_series(org, "OR".into(), "deposit".into(), receipt, 0, None)
         .await;
-    assert!(matches!(&shared, Err(Error::CodeTaken(c)) if c == "OR"), "{shared:?}");
+    assert!(common::broke(&shared, Rule::CODE_TAKEN, Some("OR")), "{shared:?}");
     let book_code = books
         .add_series(org, "TI".into(), "deposit".into(), receipt, 0, None)
         .await;
-    assert!(matches!(book_code, Err(Error::CodeTaken(_))), "{book_code:?}");
+    assert!(common::broke(&book_code, Rule::CODE_TAKEN, Some("TI")), "{book_code:?}");
     let twice = books
         .add_series(org, "OR2".into(), "invoice".into(), None, 0, None)
         .await;
     assert!(
-        matches!(&twice, Err(Error::DocumentHasSeries(d)) if d == "invoice"),
+        common::broke(&twice, Rule::DOCUMENT_HAS_SERIES, Some("invoice")),
         "{twice:?}"
     );
     books.set_year_offset(org, "OR".into(), 543).await?;
@@ -227,12 +228,9 @@ async fn two_series_cannot_share_a_code_and_a_year_offset_stays_once_numbers_are
     tx.commit().await?;
     assert_eq!(number, "OR6911-0001");
     let stays = books.set_year_offset(org, "OR".into(), 0).await;
-    assert!(
-        matches!(&stays, Err(Error::SeriesNumbered(c)) if c == "OR"),
-        "{stays:?}"
-    );
+    assert!(common::broke(&stays, Rule::SERIES_NUMBERED, Some("OR")), "{stays:?}");
     let missing = books.set_year_offset(org, "ZZ".into(), 1).await;
-    assert!(matches!(missing, Err(Error::NoSuchSeries(_))), "{missing:?}");
+    assert!(common::broke(&missing, Rule::NO_SUCH_SERIES, Some("ZZ")), "{missing:?}");
     assert_eq!(audits(&pool, org).await?, before + 2);
     Ok(())
 }
@@ -272,5 +270,41 @@ async fn books_and_series_are_set_with_approve_and_read_with_read(pool: PgPool) 
         matches!(offset, Err(Error::Forbidden { word: Word::Approve })),
         "{offset:?}"
     );
+    Ok(())
+}
+
+fn sales(code: &str) -> Value {
+    json!({"kind": "sales", "code": code, "position": 5, "name": "Sales"})
+}
+
+fn credit_notes(year_offset: u16) -> Value {
+    json!({"code": "CN", "book": "sales", "document": "credit_note", "year_offset": year_offset})
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_books_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
+    let (books, org) = books(&pool, "none").await?;
+    for op in common::writes("books") {
+        let log = common::Log::mark(&books, org).await?;
+        let (record, before, after) = match op.name() {
+            "book.save" => {
+                books.save_book(org, book(BookKind::Sales, "SL", 5, "Sales")).await?;
+                ("book:sales", Some(sales("AR")), Some(sales("SL")))
+            }
+            "series.add" => {
+                let (code, document) = ("CN".to_owned(), "credit_note".to_owned());
+                books
+                    .add_series(org, code, document, Some(BookKind::Sales), 0, None)
+                    .await?;
+                ("series:CN", None, Some(credit_notes(0)))
+            }
+            "series.offset" => {
+                books.set_year_offset(org, "CN".to_owned(), 543).await?;
+                ("series:CN", Some(credit_notes(0)), Some(credit_notes(543)))
+            }
+            other => return Err(format!("{other} has no audit case").into()),
+        };
+        log.one_more(&books, org, op, record, before, after).await?;
+    }
     Ok(())
 }
