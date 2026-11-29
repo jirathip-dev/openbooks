@@ -1,8 +1,8 @@
 growth = 10
 
 [cargo]
-blocks = "the scheme and style gates the web theme test runs over web/theme/, and the site bin's page, guard and stylesheet"
-serde_json = "reads JSON: the site bin's screen and theme, and in tests the web theme's files and the sqlx query cache"
+blocks = "the scheme and style gates the web theme test runs over web/theme/, and the site example's page, guard and stylesheet"
+serde_json = "reads JSON: the site example's screen and theme, and in tests the web theme's files and the sqlx query cache"
 sqlx = "the Postgres driver of openbooks-db: migrations, the checked query cache and #[sqlx::test] databases"
 
 [npm]

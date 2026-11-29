@@ -6,10 +6,10 @@ use blocks::site::{self, Head, Look, Site};
 use blocks::theme::PerMode;
 use blocks::{Built, guard};
 
-const HERO: &str = include_str!("../../site/hero.json");
-const LIGHT: &str = include_str!("../../../../web/theme/light.json");
-const DARK: &str = include_str!("../../../../web/theme/dark.json");
-const STYLE: &str = include_str!("../../../../web/theme/style.json");
+const HERO: &str = include_str!("../site/hero.json");
+const LIGHT: &str = include_str!("../../../web/theme/light.json");
+const DARK: &str = include_str!("../../../web/theme/dark.json");
+const STYLE: &str = include_str!("../../../web/theme/style.json");
 
 fn main() -> Result<(), Box<dyn Error>> {
     let out = std::env::args()
