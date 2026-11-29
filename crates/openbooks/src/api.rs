@@ -4,16 +4,17 @@ use sqlx::PgConnection;
 
 use crate::{Ask, Error, Pack, Reply, Serve, Work};
 
-/// How an operation reaches its callers: a read or a write offered as a tool, or a read or a write closed to tools.
+/// How an operation reaches its callers: a read or a write offered as a tool, a read or a write closed to tools, or the closed route that calls a tool, whose audit row is the tool's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Read,
     Write,
     ClosedRead,
     Closed,
+    Call,
 }
 
-/// One route, made only by `read!`, `write!`, `closed_read!` or `closed!`, with the word it needs and the shapes it takes and answers.
+/// One route, made only by `read!`, `write!`, `closed_read!`, `closed!` or `call!`, with the word it needs and the shapes it takes and answers.
 #[doc = "```compile_fail,E0451"]
 #[doc = "use openbooks::{Kind, Operation, Schema};"]
 #[doc = "let undeclared = Operation { kind: Kind::Read, name: \"x\", word: openbooks_core::Word::Read, about: \"x\", input: Vec::new, output: || Schema::Nothing, creates: false };"]
@@ -90,6 +91,10 @@ impl Operation {
 
     pub fn is_read(&self) -> bool {
         matches!(self.kind, Kind::Read | Kind::ClosedRead)
+    }
+
+    pub fn is_write(&self) -> bool {
+        matches!(self.kind, Kind::Write | Kind::Closed)
     }
 }
 
@@ -204,4 +209,9 @@ macro_rules! closed_read {
 #[macro_export]
 macro_rules! closed {
     ($($t:tt)*) => { $crate::operation!(Closed, $($t)*) };
+}
+
+#[macro_export]
+macro_rules! call {
+    ($($t:tt)*) => { $crate::operation!(Call, $($t)*) };
 }

@@ -42,13 +42,10 @@ pub fn broke<T>(out: &Result<T, Error>, rule: Rule, subject: Option<&str>) -> bo
     matches!(out, Err(Error::Broke { rule: broken, subject: about }) if *broken == rule && about.as_deref() == subject)
 }
 
-/// The writes an area declares, in its order; `tool.call` is the route to a tool, whose row is the tool's own.
+/// The writes an area declares, in its order.
 pub fn writes(area: &str) -> Vec<&'static Operation> {
     let declared = BOOKS.areas.iter().filter(|a| a.name() == area);
-    declared
-        .flat_map(Area::operations)
-        .filter(|op| !op.is_read() && op.name() != "tool.call")
-        .collect()
+    declared.flat_map(Area::operations).filter(|op| op.is_write()).collect()
 }
 
 /// A snapshot as JSON without the ids the database picks, but the parent's and the person's.

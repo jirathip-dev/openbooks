@@ -11,7 +11,7 @@ pub(super) const AREA: Area = Area::of(&[TOOLS, CALL_TOOL]);
 
 const TOOLS: Operation = crate::closed_read!("tools", Word::Read, "Lists the tools offered to the caller, as an MCP tool list in JSON; each is called at tool.call.", {} -> String);
 
-const CALL_TOOL: Operation = crate::closed!("tool.call", Word::Read, "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.", {
+const CALL_TOOL: Operation = crate::call!("tool.call", Word::Read, "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.", {
     tool: String = "The tool's name, as the tool list gives it.",
     arguments: Option<String> = "The tool's arguments as one JSON object of text values, by the names its input schema gives; absent for none.",
 } -> String);
@@ -40,7 +40,7 @@ impl<H: Host + 'static> Openbooks<H> {
         let work = served(serve, org, op, arguments);
         match op.kind() {
             Kind::Write => self.write(org, op, org::record(), detail, None, work).await,
-            Kind::Read | Kind::ClosedRead | Kind::Closed => self.read(org, op, work).await,
+            Kind::Read | Kind::ClosedRead | Kind::Closed | Kind::Call => self.read(org, op, work).await,
         }
     }
 

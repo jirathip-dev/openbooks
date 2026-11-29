@@ -244,3 +244,12 @@ fn a_declared_tool_answering_a_never_field_or_lacking_descriptions_fails_and_a_c
     assert_eq!(check(&doc(&[QUIETED])?).len(), 2, "{:?}", check(&doc(&[QUIETED])?));
     Ok(())
 }
+
+#[test]
+fn the_route_to_a_tool_is_no_write_of_its_own_and_still_takes_a_body() -> Res<()> {
+    assert!(common::writes("assistant").is_empty());
+    let doc = books()?;
+    let call = pointed(&doc, "/paths/~1books~1{org}~1tool.call/post");
+    assert!(call.get("requestBody").is_some());
+    Ok(())
+}
