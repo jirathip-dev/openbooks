@@ -140,7 +140,7 @@ const MEMBERS: &str = "/paths/~1books~1{org}~1members/get";
 const MEMBER: &str =
     "/paths/~1books~1{org}~1members/get/responses/200/content/application~1json/schema/properties/items/items";
 
-const DECLARED: [(&str, &str, bool); 30] = [
+const DECLARED: [(&str, &str, bool); 31] = [
     ("account.require", "approve", false),
     ("account.role", "approve", false),
     ("account.save", "approve", false),
@@ -168,6 +168,7 @@ const DECLARED: [(&str, &str, bool); 30] = [
     ("members", "read", true),
     ("terms", "read", true),
     ("terms.save", "approve", false),
+    ("tool.call", "read", false),
     ("tools", "read", false),
     ("unit.save", "approve", false),
     ("units", "read", true),

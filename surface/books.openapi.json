@@ -2285,7 +2285,7 @@
     "/books/{org}/tools": {
       "get": {
         "operationId": "tools",
-        "description": "Lists the tools offered to the caller, as an MCP tool list in JSON; a tool is called at its own route.",
+        "description": "Lists the tools offered to the caller, as an MCP tool list in JSON; each is called at tool.call.",
         "x-openbooks-word": "read",
         "x-openbooks-tool": false,
         "parameters": [
@@ -2301,6 +2301,63 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/tool.call": {
+      "post": {
+        "operationId": "tool.call",
+        "description": "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.",
+        "x-openbooks-word": "read",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "description": "The tool's name, as the tool list gives it."
+                  },
+                  "arguments": {
+                    "type": "string",
+                    "description": "The tool's arguments as one JSON object of text values, by the names its input schema gives; absent for none."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The answer.",

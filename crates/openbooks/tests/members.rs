@@ -92,6 +92,7 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
             approve,
             approve,
             read,
+            read,
         ],
     ]
     .concat();
@@ -278,7 +279,11 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (company.get("name"), company.get("base_currency")),
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
-    let writes: Vec<&Operation> = BOOKS.operations.iter().filter(|op| !op.is_read()).collect();
+    let writes: Vec<&Operation> = BOOKS
+        .operations
+        .iter()
+        .filter(|op| !op.is_read() && op.name() != "tool.call")
+        .collect();
     assert_eq!(writes.len(), 18);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();
