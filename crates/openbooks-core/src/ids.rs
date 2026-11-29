@@ -1,4 +1,4 @@
-use crate::Refusal;
+use crate::{Refusal, Scalar, Schema, Shape};
 
 impl Refusal {
     pub const BAD_ID: Self = Self::Rule("an id is above zero");
@@ -131,5 +131,23 @@ impl Date {
 
     pub fn day(self) -> u8 {
         self.day
+    }
+}
+
+impl Shape for Date {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::text("date"))
+    }
+}
+
+impl Shape for OrgId {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::ID)
+    }
+}
+
+impl Shape for UserId {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::ID)
     }
 }

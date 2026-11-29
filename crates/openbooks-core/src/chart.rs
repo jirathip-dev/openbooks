@@ -1,4 +1,4 @@
-use crate::Refusal;
+use crate::{Refusal, Schema, Shape};
 
 impl Refusal {
     pub const BAD_ACCOUNT_TYPE: Self = Self::Rule("an account type is asset, liability, equity, income or expense");
@@ -60,5 +60,17 @@ impl ItemKind {
             .into_iter()
             .find(|k| k.as_str() == text)
             .ok_or(Refusal::BAD_ITEM_KIND)
+    }
+}
+
+impl Shape for AccountType {
+    fn schema() -> Schema {
+        Schema::Words(AccountType::ALL.map(AccountType::as_str).to_vec())
+    }
+}
+
+impl Shape for ItemKind {
+    fn schema() -> Schema {
+        Schema::Words(ItemKind::ALL.map(ItemKind::as_str).to_vec())
     }
 }

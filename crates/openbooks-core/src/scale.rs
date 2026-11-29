@@ -1,4 +1,4 @@
-use crate::Refusal;
+use crate::{Refusal, Scalar, Schema, Shape};
 
 impl Refusal {
     pub const BAD_RATE: Self = Self::Rule("a rate is above zero, and one between a currency and itself");
@@ -55,4 +55,10 @@ pub(crate) fn div_round(numerator: i128, denominator: i128) -> Result<i64, Refus
         quotient
     };
     i64::try_from(rounded).map_err(|_| Refusal::OVERFLOW)
+}
+
+impl Shape for Quantity {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::integer("int64", 0).scaled(Quantity::SCALE))
+    }
 }

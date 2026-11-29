@@ -9,7 +9,7 @@ use sqlx::PgConnection;
 use crate::kernel::{PAGE, Packs, pack_of, paged};
 use crate::openapi::{Json, map, maybe, text};
 use crate::tools::rows;
-use crate::{Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Rule, Schema, Shape, Work};
+use crate::{Area, Ask, Error, Host, Openbooks, Operation, Page, Reply, Rule, Work};
 
 pub(super) const AREA: Area = Area::of(&[UNITS, SAVE_UNIT, ITEMS, SAVE_ITEM, SYNC_ITEM]).serve(serve);
 
@@ -57,58 +57,6 @@ const SYNC_ITEM: Operation = crate::closed!("item.sync", Word::Approve, "Keeps a
     weight: Option<Quantity> = "The weight of one unit in kilograms.",
     volume: Option<Quantity> = "The volume of one unit in litres.",
 } -> ());
-
-fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
-    Field { name, about, schema }
-}
-
-impl Shape for Unit {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("code", "The unit's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-        ])
-    }
-}
-
-impl Shape for Item {
-    fn schema() -> Schema {
-        let maybe = Option::<String>::schema;
-        Schema::Object(vec![
-            field("code", "The item's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-            field(
-                "kind",
-                "Whether it is stock, non-stock goods or a service.",
-                ItemKind::schema(),
-            ),
-            field("unit", "The code of the unit it is counted in.", String::schema()),
-            field("sales_account", "The account a sale of it goes to by default.", maybe()),
-            field(
-                "purchase_account",
-                "The account a purchase of it goes to by default.",
-                maybe(),
-            ),
-            field("sales_tax", "The tax code a sale of it carries by default.", maybe()),
-            field(
-                "purchase_tax",
-                "The tax code a purchase of it carries by default.",
-                maybe(),
-            ),
-            field(
-                "weight",
-                "The weight of one unit in kilograms.",
-                Option::<Quantity>::schema(),
-            ),
-            field(
-                "volume",
-                "The volume of one unit in litres.",
-                Option::<Quantity>::schema(),
-            ),
-            field("host_ref", "The host's reference, when the host keeps it.", maybe()),
-        ])
-    }
-}
 
 async fn check_item(packs: &Packs, db: &mut PgConnection, org: OrgId, item: &Item) -> Result<(), Error> {
     if !items::unit_exists(db, org, &item.unit).await? {

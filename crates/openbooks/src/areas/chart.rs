@@ -7,7 +7,7 @@ pub use openbooks_db::chart::{Account, Dimension, DimensionValue, RoleAccount, T
 use crate::kernel::{PAGE, pack_of, paged};
 use crate::openapi::{Json, map, maybe, text};
 use crate::tools::rows;
-use crate::{AccountRole, Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Rule, Schema, Shape, Work};
+use crate::{AccountRole, Area, Ask, Error, Host, Openbooks, Operation, Page, Reply, Rule, Work};
 
 pub(super) const AREA: Area = Area::of(&[
     ACCOUNTS,
@@ -132,80 +132,6 @@ const SAVE_TERMS: Operation = crate::closed!("terms.save", Word::Approve, "Adds 
     days: u16 = "How many days after the document's date it is due.",
     active: bool = "Whether new documents may use it.",
 } -> ());
-
-fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
-    Field { name, about, schema }
-}
-
-impl Shape for Account {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("code", "The account's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-            field("account_type", "What it holds.", AccountType::schema()),
-            field(
-                "parent",
-                "The code of the account it sits under.",
-                Option::<String>::schema(),
-            ),
-            field("active", "Whether new lines may use it.", bool::schema()),
-            field(
-                "currency",
-                "The one currency it is kept in.",
-                Option::<String>::schema(),
-            ),
-        ])
-    }
-}
-
-impl Shape for RoleAccount {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("role", "The role's key.", String::schema()),
-            field("from", "The day the account took it on.", Date::schema()),
-            field("account", "The account's code.", String::schema()),
-        ])
-    }
-}
-
-impl Shape for Dimension {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("slot", "The kind's slot, 1 to 3.", u16::schema()),
-            field("name", "Its name.", String::schema()),
-        ])
-    }
-}
-
-impl Shape for DimensionValue {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("code", "The value's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-            field("active", "Whether new lines may carry it.", bool::schema()),
-            field(
-                "host_ref",
-                "The host's reference, when the host keeps it.",
-                Option::<String>::schema(),
-            ),
-        ])
-    }
-}
-
-impl Shape for Terms {
-    fn schema() -> Schema {
-        Schema::Object(vec![
-            field("code", "The term's code.", String::schema()),
-            field("name", "Its name.", String::schema()),
-            field(
-                "days",
-                "How many days after the document's date it is due.",
-                u16::schema(),
-            ),
-            field("active", "Whether new documents may use it.", bool::schema()),
-        ])
-    }
-}
 
 fn any_slot(slot: u16) -> Result<u16, Error> {
     if (1..=3).contains(&slot) {

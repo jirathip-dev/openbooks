@@ -1,4 +1,4 @@
-use openbooks_core::{Email, OrgId, Role, UserId};
+use openbooks_core::{Email, Field, OrgId, Role, Schema, Shape, UserId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 use crate::audit::Record;
@@ -128,4 +128,26 @@ pub async fn remove(db: &mut PgConnection, org: OrgId, email: &Email) -> Result<
         .execute(db)
         .await
         .map(drop)
+}
+
+impl Shape for Member {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            Field {
+                name: "email",
+                about: "The address the member was added by.",
+                schema: Email::schema(),
+            },
+            Field {
+                name: "user",
+                about: "The user id they signed in with, once they have.",
+                schema: Option::<UserId>::schema(),
+            },
+            Field {
+                name: "role",
+                about: "Their role in the company.",
+                schema: Role::schema(),
+            },
+        ])
+    }
 }

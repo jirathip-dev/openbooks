@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use openbooks_core::{OrgId, Quantity};
+use openbooks_core::{JsonType, OrgId, Scalar};
 
 use crate::api::{Field, Mount, Operation, Schema, Shape};
 
@@ -80,25 +80,29 @@ fn quote(out: &mut String, value: &str) {
     out.push('"');
 }
 
-fn integer(format: &str, minimum: i64) -> Json {
-    map([
-        ("type", text("integer")),
-        ("format", text(format)),
-        ("minimum", Json::Num(minimum)),
-    ])
+fn scalar(scalar: Scalar) -> Json {
+    let json = match scalar.json {
+        JsonType::String => "string",
+        JsonType::Integer => "integer",
+        JsonType::Boolean => "boolean",
+    };
+    let mut out = map([("type", text(json))]);
+    if let Some(format) = scalar.format {
+        out = out.with("format", text(format));
+    }
+    if let Some(minimum) = scalar.minimum {
+        out = out.with("minimum", Json::Num(minimum));
+    }
+    if let Some(scale) = scalar.scale {
+        out = out.with("x-openbooks-scale", Json::Num(scale));
+    }
+    out
 }
 
 fn schema(shape: &Schema) -> Json {
     match shape {
         Schema::Nothing => map([]),
-        Schema::Text => map([("type", text("string"))]),
-        Schema::Flag => map([("type", text("boolean"))]),
-        Schema::Whole => integer("int32", 0),
-        Schema::Quantity => integer("int64", 0).with("x-openbooks-scale", Json::Num(Quantity::SCALE)),
-        Schema::Day => map([("type", text("string")), ("format", text("date"))]),
-        Schema::Email => map([("type", text("string")), ("format", text("email"))]),
-        Schema::Instant => map([("type", text("string")), ("format", text("date-time"))]),
-        Schema::Id => integer("int64", 1),
+        Schema::Scalar(one) => scalar(*one),
         Schema::Words(words) => map([
             ("type", text("string")),
             ("enum", Json::List(words.iter().map(|w| text(w)).collect())),
@@ -191,7 +195,7 @@ fn operation(op: &Operation) -> Json {
         let key = Field {
             name: "Idempotency-Key",
             about: "The caller's key for this create: the same key and body get the first answer, another body a 409.",
-            schema: Schema::Maybe(Box::new(Schema::Text)),
+            schema: Option::<String>::schema(),
         };
         parameters.push(parameter(&key, "header"));
     }

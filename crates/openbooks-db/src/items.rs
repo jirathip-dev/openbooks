@@ -1,4 +1,4 @@
-use openbooks_core::{ItemKind, OrgId, Quantity};
+use openbooks_core::{Field, ItemKind, OrgId, Quantity, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 use crate::audit::Record;
@@ -238,4 +238,56 @@ pub async fn units(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|(code, name)| Unit { code, name }).collect())
+}
+
+fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+    Field { name, about, schema }
+}
+
+impl Shape for Unit {
+    fn schema() -> Schema {
+        Schema::Object(vec![
+            field("code", "The unit's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+        ])
+    }
+}
+
+impl Shape for Item {
+    fn schema() -> Schema {
+        let maybe = Option::<String>::schema;
+        Schema::Object(vec![
+            field("code", "The item's code.", String::schema()),
+            field("name", "Its name.", String::schema()),
+            field(
+                "kind",
+                "Whether it is stock, non-stock goods or a service.",
+                ItemKind::schema(),
+            ),
+            field("unit", "The code of the unit it is counted in.", String::schema()),
+            field("sales_account", "The account a sale of it goes to by default.", maybe()),
+            field(
+                "purchase_account",
+                "The account a purchase of it goes to by default.",
+                maybe(),
+            ),
+            field("sales_tax", "The tax code a sale of it carries by default.", maybe()),
+            field(
+                "purchase_tax",
+                "The tax code a purchase of it carries by default.",
+                maybe(),
+            ),
+            field(
+                "weight",
+                "The weight of one unit in kilograms.",
+                Option::<Quantity>::schema(),
+            ),
+            field(
+                "volume",
+                "The volume of one unit in litres.",
+                Option::<Quantity>::schema(),
+            ),
+            field("host_ref", "The host's reference, when the host keeps it.", maybe()),
+        ])
+    }
 }

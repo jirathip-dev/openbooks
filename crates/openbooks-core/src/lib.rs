@@ -4,6 +4,7 @@ mod ids;
 mod money;
 mod refusal;
 mod scale;
+mod shape;
 mod tax;
 
 pub use access::*;
@@ -12,4 +13,5 @@ pub use ids::*;
 pub use money::*;
 pub use refusal::*;
 pub use scale::*;
+pub use shape::*;
 pub use tax::*;

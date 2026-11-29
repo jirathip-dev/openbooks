@@ -89,16 +89,7 @@ fn reaches_never(schema: &Schema) -> bool {
         Schema::Never(_) => true,
         Schema::Maybe(inner) | Schema::Page(inner) => reaches_never(inner),
         Schema::Object(fields) => fields.iter().any(|f| reaches_never(&f.schema)),
-        Schema::Nothing
-        | Schema::Text
-        | Schema::Flag
-        | Schema::Whole
-        | Schema::Quantity
-        | Schema::Day
-        | Schema::Email
-        | Schema::Id
-        | Schema::Instant
-        | Schema::Words(_) => false,
+        Schema::Nothing | Schema::Scalar(_) | Schema::Words(_) => false,
     }
 }
 

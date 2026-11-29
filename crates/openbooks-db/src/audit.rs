@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use openbooks_core::{OrgId, Refusal, UserId};
+use openbooks_core::{Field, Never, OrgId, Refusal, Schema, Shape, UserId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 use crate::schema::refused;
@@ -182,4 +182,31 @@ pub async fn list(
     .fetch_all(db)
     .await?;
     rows.into_iter().map(row).collect()
+}
+
+impl Shape for AuditRow {
+    fn schema() -> Schema {
+        let field = |name, about, schema| Field { name, about, schema };
+        let never = Option::<Never<String>>::schema;
+        Schema::Object(vec![
+            field("seq", "The row's place in the company's log.", i64::schema()),
+            field("id", "The id the host gave the change.", String::schema()),
+            field("at", "When the change was saved.", SystemTime::schema()),
+            field("user", "The person the change was made for.", UserId::schema()),
+            field(
+                "via",
+                "Who made it: person, assistant, host, pack or schedule.",
+                String::schema(),
+            ),
+            field(
+                "action",
+                "The kind of change, as the operation names it.",
+                String::schema(),
+            ),
+            field("record", "The record it changed, as its key.", String::schema()),
+            field("detail", "What the change said.", String::schema()),
+            field("before", "The record before, as JSON; absent if it is new.", never()),
+            field("after", "The record after, as JSON; absent if it is gone.", never()),
+        ])
+    }
 }

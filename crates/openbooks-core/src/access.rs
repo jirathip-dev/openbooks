@@ -1,4 +1,4 @@
-use crate::Refusal;
+use crate::{Refusal, Scalar, Schema, Shape};
 
 impl Refusal {
     pub const BAD_ROLE: Self = Self::Rule("a role is owner, accountant, staff or viewer");
@@ -86,5 +86,23 @@ impl Email {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl Shape for Email {
+    fn schema() -> Schema {
+        Schema::Scalar(Scalar::text("email"))
+    }
+}
+
+impl Shape for Role {
+    fn schema() -> Schema {
+        Schema::Words(Role::ALL.map(Role::as_str).to_vec())
+    }
+}
+
+impl Shape for Word {
+    fn schema() -> Schema {
+        Schema::Words(Word::ALL.map(Word::as_str).to_vec())
     }
 }

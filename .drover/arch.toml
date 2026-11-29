@@ -1,5 +1,8 @@
 frozen = [".github/workflows/ci.yml", "crates/openbooks-core/src/refusal.rs", "crates/openbooks/src/error.rs"]
-shared = ["Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md", "crates/openbooks-db/src/members.rs"]
+shared = [
+    "Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md", "crates/openbooks-db/src/members.rs",
+    "crates/openbooks/src/api.rs", "crates/openbooks/src/openapi.rs",
+]
 generated = [
     "crates/openbooks-core/src/lib.rs",
     "crates/openbooks-db/src/lib.rs",
@@ -160,6 +163,14 @@ max_fn_lines = 60
 [[size]]
 paths = ["crates/openbooks-db/src/members.rs"]
 max_file_lines = 200
+
+[[size]]
+paths = ["crates/openbooks/src/api.rs"]
+max_file_lines = 220
+
+[[size]]
+paths = ["crates/openbooks/src/openapi.rs"]
+max_file_lines = 300
 
 [[size]]
 paths = [".drover/arch.toml"]
