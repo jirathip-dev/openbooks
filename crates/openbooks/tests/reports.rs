@@ -116,7 +116,7 @@ async fn the_trial_balance_balances_and_each_accounts_closing_is_its_ledgers(poo
             balance.account
         );
     }
-    assert_eq!(ties(&pool, org).await?, (-400, 0));
+    assert_eq!(ties(&pool, org).await?, [(-400, -400), (0, 0)]);
     Ok(())
 }
 
@@ -138,7 +138,7 @@ async fn the_trial_balance_as_at_a_day_opens_at_nothing_and_closes_at_zero(pool:
     );
     assert_eq!((at.totals.opening, at.totals.closing), (0, 0));
     assert_eq!((at.totals.debit, at.totals.credit), (3300, -3300));
-    assert_eq!(ties(&pool, org).await?, (-400, 0));
+    assert_eq!(ties(&pool, org).await?, [(-400, -400), (0, 0)]);
     Ok(())
 }
 
@@ -190,7 +190,7 @@ async fn an_accounts_ledger_runs_its_balance_in_base_and_in_each_lines_currency(
         matches!(refused, Err(Error::Refused(Refusal::BAD_PERIOD))),
         "{refused:?}"
     );
-    assert_eq!(ties(&pool, org).await?, (-400, 0));
+    assert_eq!(ties(&pool, org).await?, [(-400, -400), (0, 0)]);
     Ok(())
 }
 
@@ -218,6 +218,6 @@ async fn a_book_for_a_period_lists_its_entries_by_series_then_number(pool: PgPoo
     assert_eq!(tool.pointer("/items/0/number"), Some(&json!("AR2612-0001")));
     assert_eq!(tool.pointer("/items/0/series"), Some(&json!("AR")));
     assert_eq!(tool.pointer("/items/1"), None);
-    assert_eq!(ties(&pool, org).await?, (-330, 0));
+    assert_eq!(ties(&pool, org).await?, [(-330, -330), (0, 0)]);
     Ok(())
 }
