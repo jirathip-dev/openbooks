@@ -16,13 +16,17 @@ fn the_site_bin_writes_the_hero_page_with_no_script() -> Result<(), Box<dyn Erro
         "href=\"https://openbooks-preview.fly.dev\"",
         "Preview next release",
         "Self-host",
-        "cargo install openbooks-server",
+        "That server is not ready yet",
+        "href=\"https://github.com/jirathip-dev/openbooks/releases\"",
         "<link rel=\"stylesheet\" href=\"blocks.css\">",
         "#f4efe4",
         "#24497a",
         "#1a1814",
     ] {
         assert!(html.contains(want), "{want} not in {html}");
+    }
+    for gone in ["DATABASE_URL", "cargo install openbooks-server"] {
+        assert!(!html.contains(gone), "{gone} in {html}");
     }
     let css = fs::read_to_string(out.join("blocks.css"))?;
     assert_eq!(css, blocks::web::CSS);
