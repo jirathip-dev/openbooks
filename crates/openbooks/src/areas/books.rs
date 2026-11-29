@@ -83,6 +83,7 @@ fn series(s: &NumberSeries) -> Json {
     let mut json = map([
         ("code", text(&s.code)),
         ("year_offset", Json::Num(i64::from(s.year_offset))),
+        ("imported", Json::Bool(s.imported)),
     ]);
     if let Some(book) = s.book {
         json = json.with("book", text(book.as_str()));
@@ -116,6 +117,7 @@ async fn start(db: &mut PgConnection, org: OrgId, pack: &dyn Pack) -> Result<(),
             book: s.book,
             document: Some(s.document.to_owned()),
             year_offset: 0,
+            imported: false,
         })
         .collect();
     Ok(books::open(db, org, &made, &series).await?)
@@ -188,6 +190,7 @@ impl<H: Host + 'static> Openbooks<H> {
                     book,
                     document: Some(document),
                     year_offset,
+                    imported: false,
                 };
                 Ok(books::add_series(db, org, &series).await?)
             })

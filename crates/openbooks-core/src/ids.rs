@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::{Refusal, Scalar, Schema, Shape};
 
 impl Refusal {
@@ -160,6 +162,12 @@ impl Date {
 
     pub fn day(self) -> u8 {
         self.day
+    }
+}
+
+impl fmt::Display for Date {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}-{:02}-{:02}", self.month.year, self.month.month, self.day)
     }
 }
 

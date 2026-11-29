@@ -27,7 +27,7 @@ fn november() -> Res<Date> {
 }
 
 async fn take(db: &mut PgConnection, org: OrgId, document: &str, book: Option<BookKind>) -> Res<String> {
-    let number = take_number(db, org, document, book, november()?).await?;
+    let number = take_number(db, org, Some(document), book, november()?).await?;
     Ok(number.ok_or("no series")?)
 }
 
@@ -98,7 +98,7 @@ async fn two_concurrent_approvals_take_consecutive_numbers_and_a_rolled_back_one
     let next = take_number(
         &mut december,
         org,
-        "journal",
+        Some("journal"),
         Some(BookKind::General),
         Date::new(2026, 12, 1)?,
     )
@@ -141,7 +141,7 @@ async fn a_company_starts_with_its_packs_five_books_and_renaming_one_changes_no_
         take(&mut tx, org, "credit_note", Some(BookKind::Sales)).await?,
         take(&mut tx, org, "quotation", None).await?,
     ];
-    assert_eq!(take_number(&mut tx, org, "order", None, november()?).await?, None);
+    assert_eq!(take_number(&mut tx, org, Some("order"), None, november()?).await?, None);
     tx.commit().await?;
     assert_eq!(numbers, ["TI2611-0001", "AR2611-0001", "QT2611-0001"]);
     let before = audits(&pool, org).await?;
@@ -179,6 +179,7 @@ fn series(code: &str, book: Option<BookKind>, document: Option<&str>, year_offse
         book,
         document: document.map(str::to_owned),
         year_offset,
+        imported: false,
     }
 }
 
@@ -251,7 +252,7 @@ async fn books_and_series_are_set_with_approve_and_read_with_read(pool: PgPool) 
     let paged: serde_json::Value = serde_json::from_str(&books.call_tool(org, "series", &[]).await?)?;
     assert_eq!(
         paged.pointer("/items/0"),
-        Some(&serde_json::json!({"code": "AP", "book": "purchases", "year_offset": 0}))
+        Some(&serde_json::json!({"code": "AP", "book": "purchases", "year_offset": 0, "imported": false}))
     );
     let saved = books.save_book(org, book(BookKind::General, "GJ", 1, "General")).await;
     assert!(
@@ -278,7 +279,7 @@ fn sales(code: &str) -> Value {
 }
 
 fn credit_notes(year_offset: u16) -> Value {
-    json!({"code": "CN", "book": "sales", "document": "credit_note", "year_offset": year_offset})
+    json!({"code": "CN", "book": "sales", "document": "credit_note", "year_offset": year_offset, "imported": false})
 }
 
 #[sqlx::test(migrations = false)]

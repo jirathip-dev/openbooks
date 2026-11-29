@@ -27,13 +27,14 @@ pub struct Book {
     pub name: String,
 }
 
-/// A number series: its code, the book it numbers for, the document kind it is kept for, and the years its numbers count ahead.
+/// A number series: its code, the book it numbers for, the document kind it is kept for, the years its numbers count ahead, and whether it keeps imported numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NumberSeries {
     pub code: String,
     pub book: Option<BookKind>,
     pub document: Option<String>,
     pub year_offset: u16,
+    pub imported: bool,
 }
 
 fn small(n: u16) -> i16 {
@@ -62,6 +63,7 @@ pub async fn open(
             book: Some(book.kind),
             document: None,
             year_offset: 0,
+            imported: false,
         };
         add_series(db, org, &own).await?;
     }
@@ -116,16 +118,17 @@ pub async fn book_with_code(db: &mut PgConnection, org: OrgId, code: &str) -> Re
     kind(found)
 }
 
-const SERIES: &str = "SELECT code, book, document, year_offset FROM ledger.series";
+const SERIES: &str = "SELECT code, book, document, year_offset, imported FROM ledger.series";
 
-type SeriesRow = (String, Option<String>, Option<String>, i16);
+type SeriesRow = (String, Option<String>, Option<String>, i16, bool);
 
-fn series_of((code, book, document, offset): SeriesRow) -> Result<NumberSeries, sqlx::Error> {
+fn series_of((code, book, document, offset, imported): SeriesRow) -> Result<NumberSeries, sqlx::Error> {
     Ok(NumberSeries {
         code,
         book: kind(book)?,
         document,
         year_offset: whole(offset),
+        imported,
     })
 }
 
@@ -175,12 +178,14 @@ pub async fn series(
 }
 
 pub async fn add_series(db: &mut PgConnection, org: OrgId, series: &NumberSeries) -> Result<(), sqlx::Error> {
-    query("INSERT INTO ledger.series (org_id, code, book, document, year_offset) VALUES ($1, $2, $3, $4, $5)")
+    let sql = "INSERT INTO ledger.series (org_id, code, book, document, year_offset, imported) VALUES ($1, $2, $3, $4, $5, $6)";
+    query(sql)
         .bind(org.get())
         .bind(&series.code)
         .bind(series.book.map(BookKind::as_str))
         .bind(series.document.as_deref())
         .bind(small(series.year_offset))
+        .bind(series.imported)
         .execute(db)
         .await
         .map(drop)
@@ -209,7 +214,7 @@ pub async fn numbered(db: &mut PgConnection, org: OrgId, code: &str) -> Result<b
 pub async fn take_number(
     db: &mut PgConnection,
     org: OrgId,
-    document: &str,
+    document: Option<&str>,
     book: Option<BookKind>,
     on: Date,
 ) -> Result<Option<String>, sqlx::Error> {
@@ -226,26 +231,62 @@ pub async fn take_number(
         return Ok(None);
     };
     let (year, month) = (on.month().year(), on.month().month());
-    let first = format!("{year:04}-{month:02}-01");
+    let yy = (u32::from(year) + u32::from(whole(offset))) % 100;
+    let number = |seq: i32| format!("{code}{yy:02}{month:02}-{seq:04}");
+    Ok(Some(give(db, org, &code, on, number).await?))
+}
+
+/// Keeps a number given before the books were kept here in the imported series, under the month of `on`.
+pub async fn keep_number(
+    db: &mut PgConnection,
+    org: OrgId,
+    series: &str,
+    on: Date,
+    number: &str,
+) -> Result<(), sqlx::Error> {
+    query("SELECT 1 FROM ledger.series WHERE org_id = $1 AND code = $2 FOR UPDATE")
+        .bind(org.get())
+        .bind(series)
+        .execute(&mut *db)
+        .await?;
+    give(db, org, series, on, |_| number.to_owned()).await.map(drop)
+}
+
+/// Whether a series or a document already has the number.
+pub async fn number_given(db: &mut PgConnection, org: OrgId, number: &str) -> Result<bool, sqlx::Error> {
+    query_scalar("SELECT EXISTS (SELECT 1 FROM ledger.number WHERE org_id = $1 AND number = $2)")
+        .bind(org.get())
+        .bind(number)
+        .fetch_one(db)
+        .await
+}
+
+async fn give(
+    db: &mut PgConnection,
+    org: OrgId,
+    code: &str,
+    on: Date,
+    number: impl FnOnce(i32) -> String,
+) -> Result<String, sqlx::Error> {
+    let first = format!("{:04}-{:02}-01", on.month().year(), on.month().month());
     let seq: i32 = query_scalar(
         "SELECT coalesce(max(seq), 0) + 1 FROM ledger.number WHERE org_id = $1 AND code = $2 AND month = $3::date",
     )
     .bind(org.get())
-    .bind(&code)
+    .bind(code)
     .bind(&first)
     .fetch_one(&mut *db)
     .await?;
-    let yy = (u32::from(year) + u32::from(whole(offset))) % 100;
-    let number = format!("{code}{yy:02}{month:02}-{seq:04}");
+    let number = number(seq);
     query("INSERT INTO ledger.number (org_id, code, month, seq, number) VALUES ($1, $2, $3::date, $4, $5)")
         .bind(org.get())
-        .bind(&code)
+        .bind(code)
         .bind(&first)
         .bind(seq)
         .bind(&number)
         .execute(db)
         .await?;
-    Ok(Some(number))
+    Ok(number)
 }
 
 fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
@@ -281,6 +322,11 @@ impl Shape for NumberSeries {
                 "year_offset",
                 "The years its numbers count ahead of the calendar's.",
                 u16::schema(),
+            ),
+            field(
+                "imported",
+                "Whether it keeps the numbers of entries imported from before.",
+                bool::schema(),
             ),
         ])
     }

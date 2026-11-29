@@ -4,7 +4,7 @@ use openbooks::testing::{TestHost, TestPack};
 use openbooks::{Area, BOOKS, Error, Filter, Openbooks, Operation, Rule, SignedIn};
 use openbooks_core::{Currency, Email, OrgId, UserId};
 use serde_json::Value;
-use sqlx::{PgPool, query_scalar};
+use sqlx::{PgPool, query_as, query_scalar};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -35,6 +35,35 @@ pub async fn books(pool: &PgPool, pack: &str) -> Res<(Openbooks<TestHost>, OrgId
 pub async fn audits(pool: &PgPool) -> Res<Vec<String>> {
     let sql = "SELECT action FROM ledger.audit ORDER BY length(audit_id), audit_id";
     Ok(query_scalar(sql).fetch_all(pool).await?)
+}
+
+const CONTROL: &str = "WITH RECURSIVE down AS (SELECT account_id FROM ledger.account_role WHERE org_id = $1 AND role = $2 \
+     UNION SELECT a.account_id FROM ledger.account a JOIN down ON a.org_id = $1 AND a.parent_id = down.account_id) \
+     SELECT coalesce(sum(l.base_minor), 0)::bigint, coalesce(sum(l.base_minor) FILTER (WHERE e.book = ANY($3)), 0)::bigint \
+     FROM ledger.line l JOIN ledger.entry e USING (org_id, entry_id) \
+     WHERE l.org_id = $1 AND e.posted_at IS NOT NULL AND l.account_id IN (SELECT account_id FROM down)";
+
+/// Fails unless each sub-ledger equals its control account: what the books of receivables and of payables posted to their control accounts, against what those accounts hold; answers the two balances.
+pub async fn ties(pool: &PgPool, org: OrgId) -> Res<(i64, i64)> {
+    let mut held = Vec::new();
+    for (role, own) in [
+        ("receivables", ["sales", "receipts"]),
+        ("payables", ["purchases", "payments"]),
+    ] {
+        let own: Vec<String> = own.map(str::to_owned).to_vec();
+        let (control, sub): (i64, i64) = query_as(CONTROL)
+            .bind(org.get())
+            .bind(role)
+            .bind(own)
+            .fetch_one(pool)
+            .await?;
+        assert_eq!(control, sub, "the {role} sub-ledger strays from its control account");
+        held.push(control);
+    }
+    match *held.as_slice() {
+        [receivables, payables] => Ok((receivables, payables)),
+        _ => Err("two sub-ledgers".into()),
+    }
 }
 
 /// Whether the outcome is the rule broken about this subject.

@@ -187,6 +187,35 @@ pub async fn above_or_is(db: &mut PgConnection, org: OrgId, parent: &str, code: 
     .await
 }
 
+/// The codes of every account that plays the role on the date, or played it before, and of each account under one.
+pub async fn under_role(db: &mut PgConnection, org: OrgId, role: &str, on: Date) -> Result<Vec<String>, sqlx::Error> {
+    query_scalar(
+        "WITH RECURSIVE down AS (SELECT a.account_id, a.code FROM ledger.account a JOIN ledger.account_role r \
+         USING (org_id, account_id) WHERE a.org_id = $1 AND r.role = $2 AND r.from_date <= $3::date \
+         UNION SELECT a.account_id, a.code FROM ledger.account a JOIN down ON a.org_id = $1 AND a.parent_id = down.account_id) \
+         SELECT code FROM down ORDER BY code",
+    )
+    .bind(org.get())
+    .bind(role)
+    .bind(day(on))
+    .fetch_all(db)
+    .await
+}
+
+/// The slots of the kinds in use that each line on the account needs a value of.
+pub async fn required_slots(db: &mut PgConnection, org: OrgId, code: &str) -> Result<Vec<u16>, sqlx::Error> {
+    let slots: Vec<i16> = query_scalar(
+        "SELECT k.slot FROM ledger.account_dimension r JOIN ledger.dimension k USING (org_id, kind_id) \
+         JOIN ledger.account a USING (org_id, account_id) \
+         WHERE r.org_id = $1 AND a.code = $2 AND r.required AND NOT k.removed ORDER BY k.slot",
+    )
+    .bind(org.get())
+    .bind(code)
+    .fetch_all(db)
+    .await?;
+    Ok(slots.into_iter().map(slot).collect())
+}
+
 /// Adds the account, or changes the one with its code; its parent must be on the chart.
 pub async fn save_account(db: &mut PgConnection, org: OrgId, account: &Account) -> Result<(), sqlx::Error> {
     query(
