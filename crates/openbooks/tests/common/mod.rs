@@ -72,20 +72,21 @@ const CONTROL: &str = "WITH RECURSIVE down AS (SELECT account_id FROM ledger.acc
      FROM ledger.line l JOIN ledger.entry e USING (org_id, entry_id) \
      WHERE l.org_id = $1 AND e.posted_at IS NOT NULL AND l.account_id IN (SELECT account_id FROM down)";
 
-/// Each control account's balance against what its sub-ledger's books posted to it: receivables, then payables.
-pub async fn ties(pool: &PgPool, org: OrgId) -> Res<[(i64, i64); 2]> {
-    let mut held = [(0, 0); 2];
+/// Each role with its control account's balance and what its sub-ledger's books posted to it: receivables, then payables.
+pub async fn ties(pool: &PgPool, org: OrgId) -> Res<[(&'static str, i64, i64); 2]> {
+    let mut held = [("", 0, 0); 2];
     for (tie, (role, own)) in held.iter_mut().zip([
         ("receivables", ["sales", "receipts"]),
         ("payables", ["purchases", "payments"]),
     ]) {
         let own: Vec<String> = own.map(str::to_owned).to_vec();
-        *tie = query_as(CONTROL)
+        let (control, sub) = query_as(CONTROL)
             .bind(org.get())
             .bind(role)
             .bind(own)
             .fetch_one(pool)
             .await?;
+        *tie = (role, control, sub);
     }
     Ok(held)
 }
