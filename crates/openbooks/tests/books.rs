@@ -6,7 +6,7 @@ use openbooks::{Book, Error, NumberSeries, Rule};
 use openbooks_core::{BookKind, Date, Email, IdempotencyKey, OrgId, Role, Word};
 use openbooks_db::books::take_number;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, query_scalar};
+use sqlx::{PgConnection, PgPool, query_scalar, raw_sql};
 
 mod common;
 
@@ -38,9 +38,15 @@ async fn approve(pool: &PgPool, org: OrgId) -> Res<String> {
     Ok(number)
 }
 
-async fn waits_on_a_lock(pool: &PgPool) -> Res<bool> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')";
-    Ok(query_scalar(sql).fetch_one(pool).await?)
+async fn until_blocked_by(pool: &PgPool, holder: i32) -> Res<()> {
+    let sql = format!(
+        "DO $$ DECLARE deadline timestamptz := clock_timestamp() + interval '30 seconds'; BEGIN \
+         WHILE NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE {holder} = ANY (pg_blocking_pids(pid))) LOOP \
+         IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'nothing waited on backend {holder}'; END IF; \
+         PERFORM pg_stat_clear_snapshot(), pg_sleep(0.01); END LOOP; END $$"
+    );
+    raw_sql(&sql).execute(pool).await?;
+    Ok(())
 }
 
 async fn both<A: Future, B: Future>(a: A, b: B) -> Option<(A::Output, B::Output)> {
@@ -75,18 +81,15 @@ async fn two_concurrent_approvals_take_consecutive_numbers_and_a_rolled_back_one
         take(&mut first, org, "journal", Some(BookKind::General)).await?,
         "JV2611-0001"
     );
+    let holder: i32 = query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *first).await?;
     let finish_first = async {
-        for _ in 0..10_000 {
-            if waits_on_a_lock(&pool).await? {
-                first.commit().await?;
-                return Ok(true);
-            }
-        }
+        until_blocked_by(&pool, holder).await?;
         first.commit().await?;
-        Ok::<_, Box<dyn std::error::Error>>(false)
+        Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (blocked, second) = both(finish_first, approve(&pool, org)).await.ok_or("unfinished")?;
-    assert_eq!((blocked?, second?), (true, "JV2611-0002".to_owned()));
+    let (finished, second) = both(finish_first, approve(&pool, org)).await.ok_or("unfinished")?;
+    finished?;
+    assert_eq!(second?, "JV2611-0002");
     let mut undone = pool.begin().await?;
     assert_eq!(
         take(&mut undone, org, "journal", Some(BookKind::General)).await?,
