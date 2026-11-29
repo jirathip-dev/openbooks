@@ -244,3 +244,43 @@ async fn a_packs_offered_tools_are_called_through_its_serve_and_a_write_leaves_o
     assert_eq!(books.audit(org, Filter::default(), None).await?.items.len(), before + 1);
     Ok(())
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_call_route_admits_every_role_and_an_assistant_and_the_tools_own_word_is_checked_on_top(
+    pool: PgPool,
+) -> Res<()> {
+    let (books, org) = books(pool, Tools::new(&[BOOKS, PACK]).switch("report", true)?).await?;
+    let people = [
+        (2, "acc@example.com", Role::Accountant, true),
+        (3, "sam@example.com", Role::Staff, false),
+        (4, "vic@example.com", Role::Viewer, true),
+    ];
+    for (_, address, role, _) in people {
+        books.add_member(org, Email::new(address)?, role, None).await?;
+    }
+    let assistant = SignedIn {
+        via: Via::Assistant,
+        ..person(1, "ann@example.com")?
+    };
+    books.host().sign_in(assistant);
+    assert_eq!(books.call_tool(org, "report", &[]).await?, "\"report 4\"");
+    for (user, address, role, reports) in people {
+        books.host().sign_in(person(user, address)?);
+        let members: Value = serde_json::from_str(&books.call_tool(org, "members", &[]).await?)?;
+        let items = members.get("items").and_then(Value::as_array).ok_or("no items")?;
+        assert_eq!(items.len(), 4, "{role:?}");
+        let report = books.call_tool(org, "report", &[]).await;
+        if reports {
+            assert_eq!(report?, "\"report 4\"");
+        } else {
+            assert!(
+                matches!(report, Err(Error::NoSuchTool(ref t)) if t == "report"),
+                "{report:?}"
+            );
+        }
+    }
+    books.host().sign_in(person(9, "out@example.com")?);
+    let outsider = books.call_tool(org, "members", &[]).await;
+    assert!(matches!(outsider, Err(Error::NotMember { .. })), "{outsider:?}");
+    Ok(())
+}
