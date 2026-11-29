@@ -1,6 +1,7 @@
 use openbooks::testing::{TestHost, TestPack};
 use openbooks::{Account, Dimension, DimensionValue, Error, Openbooks, RoleAccount, Rule, SignedIn, Terms};
 use openbooks_core::{AccountType, Currency, Date, Email, IdempotencyKey, OrgId, Role, UserId, Word};
+use serde_json::{Value, json};
 use sqlx::{PgPool, query, query_scalar};
 
 mod common;
@@ -396,5 +397,104 @@ async fn terms_are_saved_by_code_and_the_setup_needs_approve_while_reading_needs
         }
     }
     assert_eq!(books.terms(org, None).await?.items, [terms(60)]);
+    Ok(())
+}
+
+type Seen = (&'static str, Option<Value>, Option<Value>);
+
+fn cash(requires: &Value) -> Value {
+    json!({"code": "1000", "name": "Cash", "type": "asset", "parent_id": null, "active": true, "currency": null, "requires": requires})
+}
+
+fn kinds_json(names: &[&str]) -> Value {
+    Value::Array(
+        (1..)
+            .zip(names)
+            .map(|(slot, name)| json!({"slot": slot, "name": name}))
+            .collect(),
+    )
+}
+
+fn value(code: &str, name: &str, host_ref: &Value) -> Value {
+    json!({"code": code, "name": name, "active": true, "host_ref": host_ref})
+}
+
+async fn account_write(books: &Openbooks<TestHost>, org: OrgId, name: &str) -> Res<Seen> {
+    let text = str::to_owned;
+    Ok(match name {
+        "account.save" => {
+            let mut cash_account = account("1000", AccountType::Asset, None);
+            cash_account.name = text("Cash");
+            books.save_account(org, cash_account).await?;
+            ("account:1000", None, Some(cash(&Value::Null)))
+        }
+        "account.require" => {
+            books.require_dimension(org, text("1000"), 1, true).await?;
+            ("account:1000", Some(cash(&Value::Null)), Some(cash(&json!([1]))))
+        }
+        "account.role" => {
+            let day = Date::new(2026, 1, 1)?;
+            books.give_role(org, text("receivables"), day, text("1000")).await?;
+            let after = json!([{"from": "2026-01-01", "account": "1000"}]);
+            ("role:receivables", None, Some(after))
+        }
+        "terms.save" => {
+            let net = Terms {
+                code: text("NET"),
+                name: text("Net"),
+                days: 30,
+                active: true,
+            };
+            books.save_terms(org, net).await?;
+            let after = json!({"code": "NET", "name": "Net", "days": 30, "active": true});
+            ("terms:NET", None, Some(after))
+        }
+        other => return dimension_write(books, org, other).await,
+    })
+}
+
+async fn dimension_write(books: &Openbooks<TestHost>, org: OrgId, name: &str) -> Res<Seen> {
+    let text = str::to_owned;
+    let (project, cost, department) = (kinds_json(&["Project"]), "Cost centre", "Department");
+    Ok(match name {
+        "dimension.add" => {
+            books.add_dimension(org, text(cost), None).await?;
+            ("dimensions", Some(project), Some(kinds_json(&["Project", cost])))
+        }
+        "dimension.rename" => {
+            books.rename_dimension(org, 2, text(department)).await?;
+            let after = kinds_json(&["Project", department]);
+            ("dimensions", Some(kinds_json(&["Project", cost])), Some(after))
+        }
+        "dimension.remove" => {
+            books.remove_dimension(org, 2).await?;
+            ("dimensions", Some(kinds_json(&["Project", department])), Some(project))
+        }
+        "dimension_value.save" => {
+            books.save_value(org, 1, text("P1"), text("Bridge"), true).await?;
+            ("value:1:P1", None, Some(value("P1", "Bridge", &Value::Null)))
+        }
+        "dimension_value.sync" => {
+            let synced = DimensionValue {
+                code: text("P7"),
+                name: text("Tunnel"),
+                active: true,
+                host_ref: None,
+            };
+            books.sync_value(org, 1, text("job-7"), synced).await?;
+            ("value:1:host:job-7", None, Some(value("P7", "Tunnel", &json!("job-7"))))
+        }
+        other => return Err(format!("{other} has no audit case").into()),
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_chart_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
+    let (books, org) = books(&pool, "none").await?;
+    for op in common::writes("chart") {
+        let log = common::Log::mark(&books, org).await?;
+        let (record, before, after) = account_write(&books, org, op.name()).await?;
+        log.one_more(&books, org, op, record, before, after).await?;
+    }
     Ok(())
 }

@@ -1,6 +1,7 @@
 use openbooks::testing::{TestHost, TestPack};
 use openbooks::{Account, Error, Item, LineDefaults, Openbooks, Rule, Side, SignedIn, Unit};
 use openbooks_core::{AccountType, Currency, Email, ItemKind, OrgId, Quantity, Refusal, Role, UserId, Word};
+use serde_json::{Value, json};
 use sqlx::{PgPool, query, query_scalar};
 
 mod common;
@@ -240,6 +241,51 @@ async fn the_catalogue_needs_approve_to_change_and_read_to_list(pool: PgPool) ->
                 Err(other) => return Err(other.into()),
             }
         }
+    }
+    Ok(())
+}
+
+fn widget(code: &str) -> Item {
+    Item {
+        sales_account: None,
+        sales_tax: None,
+        weight: None,
+        ..item(code, ItemKind::Stock, "PK")
+    }
+}
+
+fn item_json(code: &str, host_ref: &Value) -> Value {
+    json!({
+        "code": code, "name": format!("Item {code}"), "kind": "stock", "sales_tax": null, "purchase_tax": null,
+        "weight_e4": null, "volume_e4": null, "host_ref": host_ref,
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_catalogue_write_leaves_exactly_one_audit_row(pool: PgPool) -> Res<()> {
+    let (books, org) = open(&pool, "none").await?;
+    for op in common::writes("items") {
+        let log = common::Log::mark(&books, org).await?;
+        let (record, before, after) = match op.name() {
+            "unit.save" => {
+                let pack = Unit {
+                    code: "PK".to_owned(),
+                    name: "Pack".to_owned(),
+                };
+                books.save_unit(org, pack).await?;
+                ("unit:PK", None, Some(json!({"code": "PK", "name": "Pack"})))
+            }
+            "item.save" => {
+                books.save_item(org, widget("W1")).await?;
+                ("item:W1", None, Some(item_json("W1", &Value::Null)))
+            }
+            "item.sync" => {
+                books.sync_item(org, "sku-9".to_owned(), widget("W9")).await?;
+                ("item:host:sku-9", None, Some(item_json("W9", &json!("sku-9"))))
+            }
+            other => return Err(format!("{other} has no audit case").into()),
+        };
+        log.one_more(&books, org, op, record, before, after).await?;
     }
     Ok(())
 }

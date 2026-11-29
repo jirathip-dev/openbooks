@@ -1,9 +1,12 @@
 use std::fs;
 use std::path::Path;
+use std::slice;
 
 use openbooks::{Area, BOOKS, Mount, Never, Operation, Page};
 use openbooks_core::{Email, Word};
 use serde_json::{Value, json};
+
+mod common;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -141,64 +144,45 @@ const MEMBER: &str =
     "/paths/~1books~1{org}~1members/get/responses/200/content/application~1json/schema/properties/items/items";
 
 #[test]
-fn the_books_document_passes_the_shape_check_and_is_the_one_under_surface() -> Res<()> {
+fn the_books_document_passes_the_shape_check_and_each_areas_is_the_one_under_surface() -> Res<()> {
     let doc = books()?;
     assert_eq!(check(&doc), Vec::<String>::new());
-    let ops = pointed(&doc, "/paths");
-    let declared: Vec<(&str, &str, bool)> = ops
-        .as_object()
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, m)| m.as_object().into_iter().flatten())
-        .map(|(_, op)| {
-            let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or_default();
-            (
-                field("operationId"),
-                field("x-openbooks-word"),
-                pointed(op, "/x-openbooks-tool") == true,
-            )
-        })
-        .collect();
-    assert_eq!(
-        declared,
-        [
-            ("account.require", "approve", false),
-            ("account.role", "approve", false),
-            ("account.save", "approve", false),
-            ("account_roles", "read", true),
-            ("accounts", "read", true),
-            ("audit", "approve", false),
-            ("dimension.add", "approve", false),
-            ("dimension.remove", "approve", false),
-            ("dimension.rename", "approve", false),
-            ("dimension_value.save", "approve", false),
-            ("dimension_value.sync", "approve", false),
-            ("dimension_values", "read", true),
-            ("dimensions", "read", true),
-            ("item.save", "approve", false),
-            ("item.sync", "approve", false),
-            ("items", "read", true),
-            ("member.add", "own", false),
-            ("member.remove", "own", false),
-            ("member.role", "own", false),
-            ("members", "read", true),
-            ("terms", "read", true),
-            ("terms.save", "approve", false),
-            ("tool.call", "read", false),
-            ("tools", "read", false),
-            ("unit.save", "approve", false),
-            ("units", "read", true)
-        ]
-    );
-    let surface = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../surface/books.openapi.json");
-    let written = fs::read_to_string(&surface).unwrap_or_default();
-    if written != BOOKS.openapi() {
-        fs::write(&surface, BOOKS.openapi())?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let surface = root.join("../../surface/books");
+    fs::create_dir_all(&surface)?;
+    let mut stale = Vec::new();
+    for area in BOOKS.areas {
+        let file = surface.join(format!("{}.openapi.json", area.name()));
+        let doc = Mount {
+            key: BOOKS.key,
+            areas: slice::from_ref(area),
+        }
+        .openapi();
+        if fs::read_to_string(&file).unwrap_or_default() != doc {
+            fs::write(&file, doc)?;
+            stale.push(area.name());
+        }
+        let writes = common::writes(area.name());
+        let tested = root.join(format!("tests/{}.rs", area.name())).exists();
+        assert!(
+            writes.is_empty() || tested,
+            "{} declares writes and has no tests/{0}.rs",
+            area.name()
+        );
     }
     assert!(
-        written == BOOKS.openapi(),
-        "surface/books.openapi.json was stale: rewritten, commit it"
+        stale.is_empty(),
+        "surface/books/ was stale for {stale:?}: rewritten, commit it"
     );
+    let owned: Vec<String> = BOOKS
+        .areas
+        .iter()
+        .map(|a| format!("{}.openapi.json", a.name()))
+        .collect();
+    for entry in fs::read_dir(&surface)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        assert!(owned.contains(&name), "surface/books/{name} is no area's document");
+    }
     Ok(())
 }
 

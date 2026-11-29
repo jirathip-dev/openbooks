@@ -1,6 +1,96 @@
-use openbooks::{Error, Rule};
+#![allow(dead_code, reason = "each test file uses some of these")]
+
+use openbooks::testing::TestHost;
+use openbooks::{Area, BOOKS, Error, Filter, Openbooks, Operation, Rule, SignedIn};
+use openbooks_core::{Currency, Email, OrgId, UserId};
+use serde_json::Value;
+use sqlx::{PgPool, query_scalar};
+
+use crate::Res;
+
+/// An address, or the refusal it gets.
+pub fn email(text: &str) -> Res<Email> {
+    Ok(Email::new(text)?)
+}
+
+/// A person signed in by user id and address.
+pub fn person(user: i64, address: &str) -> Res<SignedIn> {
+    Ok(SignedIn::person(UserId::new(user)?, email(address)?))
+}
+
+/// A company, Acme, opened by ann@example.com under no pack.
+pub async fn books(pool: PgPool) -> Res<(Openbooks<TestHost>, OrgId)> {
+    openbooks_db::schema::migrate(&pool).await?;
+    let books = Openbooks::new(TestHost::new(pool)).build();
+    books.host().sign_in(person(1, "ann@example.com")?);
+    let org = books
+        .create_company("Acme", Currency::new("XTS", 2)?, "none", None)
+        .await?;
+    Ok((books, org))
+}
+
+/// Every audit row's action, in the order they were written.
+pub async fn audits(pool: &PgPool) -> Res<Vec<String>> {
+    let sql = "SELECT action FROM ledger.audit ORDER BY length(audit_id), audit_id";
+    Ok(query_scalar(sql).fetch_all(pool).await?)
+}
 
 /// Whether the outcome is the rule broken about this subject.
 pub fn broke<T>(out: &Result<T, Error>, rule: Rule, subject: Option<&str>) -> bool {
     matches!(out, Err(Error::Broke { rule: broken, subject: about }) if *broken == rule && about.as_deref() == subject)
+}
+
+/// The writes an area declares, in its order; `tool.call` is the route to a tool, whose row is the tool's own.
+pub fn writes(area: &str) -> Vec<&'static Operation> {
+    let declared = BOOKS.areas.iter().filter(|a| a.name() == area);
+    declared
+        .flat_map(Area::operations)
+        .filter(|op| !op.is_read() && op.name() != "tool.call")
+        .collect()
+}
+
+/// A snapshot as JSON without the ids the database picks, but the parent's and the person's.
+pub fn without_ids(snapshot: Option<Value>) -> Option<Value> {
+    snapshot.map(|mut snapshot| {
+        if let Some(fields) = snapshot.as_object_mut() {
+            fields.retain(|key, _| !key.ends_with("_id") || key == "parent_id" || key == "user_id");
+        }
+        snapshot
+    })
+}
+
+fn json(text: Option<&String>) -> Res<Option<Value>> {
+    Ok(text.map(|t| serde_json::from_str(t)).transpose()?)
+}
+
+/// The company's audit log at one moment, to check what one write adds.
+pub struct Log(usize);
+
+impl Log {
+    pub async fn mark(books: &Openbooks<TestHost>, org: OrgId) -> Res<Self> {
+        Ok(Self(books.audit(org, Filter::default(), None).await?.items.len()))
+    }
+
+    /// Fails unless the log grew by exactly one row, for this operation, on this record, with this state before and after.
+    pub async fn one_more(
+        self,
+        books: &Openbooks<TestHost>,
+        org: OrgId,
+        op: &Operation,
+        record: &str,
+        before: Option<Value>,
+        after: Option<Value>,
+    ) -> Res<()> {
+        let rows = books.audit(org, Filter::default(), None).await?.items;
+        let added = rows.len() - self.0;
+        assert_eq!(added, 1, "{} left {added} audit rows", op.name());
+        let row = rows.last().ok_or("no row")?;
+        assert_eq!((row.action.as_str(), row.record.as_str()), (op.name(), record));
+        let seen = (
+            without_ids(json(row.before.as_ref())?),
+            without_ids(json(row.after.as_ref())?),
+        );
+        assert_eq!(seen, (before, after), "{}", op.name());
+        Ok(())
+    }
 }
