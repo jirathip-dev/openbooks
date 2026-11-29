@@ -78,7 +78,7 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
     let words = [
         [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
         &chart,
-        &[read, approve, read, approve, read, approve, approve, read],
+        &[read, approve, read, approve, read, approve, approve, read, read],
     ]
     .concat();
     assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
@@ -264,7 +264,11 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (company.get("name"), company.get("base_currency")),
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
-    let writes: Vec<&Operation> = BOOKS.operations.iter().filter(|op| !op.is_read()).collect();
+    let writes: Vec<&Operation> = BOOKS
+        .operations
+        .iter()
+        .filter(|op| !op.is_read() && op.name() != "tool.call")
+        .collect();
     assert_eq!(writes.len(), 15);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();

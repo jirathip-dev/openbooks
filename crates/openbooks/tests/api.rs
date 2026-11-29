@@ -184,6 +184,7 @@ fn the_books_document_passes_the_shape_check_and_is_the_one_under_surface() -> R
             ("members", "read", true),
             ("terms", "read", true),
             ("terms.save", "approve", false),
+            ("tool.call", "read", false),
             ("tools", "read", false),
             ("unit.save", "approve", false),
             ("units", "read", true)
