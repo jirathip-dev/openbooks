@@ -16,10 +16,6 @@ glob = "*.toml"
 [comments]
 policy = "strict"
 
-[docs]
-paths = ["docs/**/*.md", "README.md"]
-watch = ["crates/openbooks/src/api.rs", "crates/openbooks/src/openapi.rs", "surface/books.openapi.json", "crates/openbooks-server/src/main.rs"]
-
 [[layer]]
 name = "core"
 paths = ["crates/openbooks-core/src/**"]
