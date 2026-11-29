@@ -156,6 +156,20 @@ impl Date {
         }
     }
 
+    /// The day written `YYYY-MM-DD`.
+    pub fn parse(text: &str) -> Result<Self, Refusal> {
+        let parts: Vec<u16> = text
+            .split('-')
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .map_err(|_| Refusal::BAD_DATE)?;
+        let part = |n: u16| u8::try_from(n).map_err(|_| Refusal::BAD_DATE);
+        match parts[..] {
+            [year, month, day] => Self::new(year, part(month)?, part(day)?),
+            _ => Err(Refusal::BAD_DATE),
+        }
+    }
+
     pub fn month(self) -> Month {
         self.month
     }

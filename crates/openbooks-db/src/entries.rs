@@ -1,4 +1,4 @@
-use openbooks_core::{BookKind, Date, Field, OrgId, Origin, Scalar, Schema, Shape};
+use openbooks_core::{BookKind, Date, Field, OrgId, Origin, Period, Scalar, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 use crate::audit::Record;
@@ -53,10 +53,11 @@ pub struct Posting {
     pub lines: Vec<Line>,
 }
 
-/// A posted entry: its number, book, day and memo, where it came from, what it reverses or is reversed by, and whether it was imported.
+/// A posted entry: its number and the series that gave it, its book, day and memo, where it came from, what it reverses or is reversed by, and whether it was imported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub number: String,
+    pub series: String,
     pub book: BookKind,
     pub date: Date,
     pub memo: String,
@@ -73,7 +74,7 @@ pub struct PostedEntry {
     pub lines: Vec<Line>,
 }
 
-const ENTRY: &str = "SELECT e.number, e.book, extract(year FROM e.entry_date)::int, extract(month FROM e.entry_date)::int, \
+const ENTRY: &str = "SELECT e.number, n.code, e.book, extract(year FROM e.entry_date)::int, extract(month FROM e.entry_date)::int, \
      extract(day FROM e.entry_date)::int, e.memo, e.origin, r.number, b.number, s.imported FROM ledger.entry e \
      JOIN ledger.number n ON n.org_id = e.org_id AND n.number = e.number \
      JOIN ledger.series s ON s.org_id = n.org_id AND s.code = n.code \
@@ -81,6 +82,7 @@ const ENTRY: &str = "SELECT e.number, e.book, extract(year FROM e.entry_date)::i
      LEFT JOIN ledger.entry b ON b.org_id = e.org_id AND b.reverses = e.entry_id";
 
 type EntryRow = (
+    String,
     String,
     String,
     i32,
@@ -94,20 +96,25 @@ type EntryRow = (
 );
 
 fn entry(
-    (number, book, year, month, day, memo, origin, reverses, reversed_by, imported): EntryRow,
+    (number, series, book, year, month, day, memo, origin, reverses, reversed_by, imported): EntryRow,
 ) -> Result<Entry, sqlx::Error> {
-    let part = |n: i32| u8::try_from(n).unwrap_or_default();
-    let year = u16::try_from(year).unwrap_or_default();
     Ok(Entry {
         number,
+        series,
         book: BookKind::parse(&book).map_err(refused)?,
-        date: Date::new(year, part(month), part(day)).map_err(refused)?,
+        date: day_of(year, month, day)?,
         memo,
         origin,
         reverses,
         reversed_by,
         imported,
     })
+}
+
+pub(crate) fn day_of(year: i32, month: i32, day: i32) -> Result<Date, sqlx::Error> {
+    let part = |n: i32| u8::try_from(n).unwrap_or_default();
+    let year = u16::try_from(year).unwrap_or_default();
+    Date::new(year, part(month), part(day)).map_err(refused)
 }
 
 /// The posted entry with the number, if there is one.
@@ -117,21 +124,32 @@ pub async fn entry_by_number(db: &mut PgConnection, org: OrgId, number: &str) ->
     row.map(entry).transpose()
 }
 
-/// Up to `limit` of a book's posted entries by number, from just after `after`.
+pub(crate) fn bounds(period: Period) -> (Option<String>, Option<String>) {
+    let text = |d: Option<Date>| d.map(|d| d.to_string());
+    (text(period.from()), text(period.to()))
+}
+
+/// Up to `limit` of a book's posted entries dated in the period, by series and then number, from just after the entry numbered `after`.
 pub async fn entries(
     db: &mut PgConnection,
     org: OrgId,
     book: BookKind,
+    period: Period,
     after: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Entry>, sqlx::Error> {
     let sql = format!(
-        "{ENTRY} WHERE e.org_id = $1 AND e.book = $2 AND e.posted_at IS NOT NULL AND ($3::text IS NULL OR e.number > $3) \
-         ORDER BY e.number LIMIT $4"
+        "{ENTRY} WHERE e.org_id = $1 AND e.book = $2 AND e.posted_at IS NOT NULL \
+         AND ($3::date IS NULL OR e.entry_date >= $3::date) AND ($4::date IS NULL OR e.entry_date <= $4::date) \
+         AND ($5::text IS NULL OR (n.code, e.number) > ((SELECT c.code FROM ledger.number c WHERE c.org_id = $1 AND c.number = $5), $5)) \
+         ORDER BY n.code, e.number LIMIT $6"
     );
+    let (from, to) = bounds(period);
     let rows: Vec<EntryRow> = query_as(&sql)
         .bind(org.get())
         .bind(book.as_str())
+        .bind(from)
+        .bind(to)
         .bind(after)
         .bind(limit)
         .fetch_all(db)
@@ -274,11 +292,11 @@ async fn add_line(db: &mut PgConnection, org: OrgId, entry: i64, n: i32, line: &
     Ok(())
 }
 
-fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
+pub(crate) fn field(name: &'static str, about: &'static str, schema: Schema) -> Field {
     Field { name, about, schema }
 }
 
-fn minor() -> Schema {
+pub(crate) fn minor() -> Schema {
     Schema::Scalar(Scalar {
         minimum: None,
         ..Scalar::integer("int64", 0)
@@ -321,6 +339,11 @@ impl Shape for Entry {
         let maybe = Option::<String>::schema;
         Schema::Object(vec![
             field("number", "The entry's number, unique in the company.", String::schema()),
+            field(
+                "series",
+                "The code of the number series that gave its number.",
+                String::schema(),
+            ),
             field("book", "The one book it is in.", BookKind::schema()),
             field("date", "The day it is dated.", Date::schema()),
             field("memo", "What it is for.", String::schema()),

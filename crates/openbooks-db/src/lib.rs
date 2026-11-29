@@ -6,4 +6,5 @@ pub mod events;
 pub mod items;
 pub mod members;
 pub mod org;
+pub mod reports;
 pub mod schema;
