@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use openbooks_core::{Email, OrgId, Refusal, UserId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::schema::refused;
 
 /// What an audit row is about: the company, a member by email, an account or terms by code, a role, the dimension kinds, or a value of the kind in a slot or an item by its code or host reference, or a unit by code.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-use openbooks_db::events::Event;
+pub use openbooks_db::events::Event;
 use sqlx::PgConnection;
 
 use crate::Work;

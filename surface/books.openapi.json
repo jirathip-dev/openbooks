@@ -6,12 +6,12 @@
     "description": "The operations mounted under books."
   },
   "paths": {
-    "/books/{org}/members": {
+    "/books/{org}/tools": {
       "get": {
-        "operationId": "members",
-        "description": "Lists the company's members by email, a page at a time.",
+        "operationId": "tools",
+        "description": "Lists the tools offered to the caller, as an MCP tool list in JSON; each is called at tool.call.",
         "x-openbooks-word": "read",
-        "x-openbooks-tool": true,
+        "x-openbooks-tool": false,
         "parameters": [
           {
             "name": "org",
@@ -22,15 +22,6 @@
               "type": "integer",
               "format": "int64",
               "minimum": 1
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "description": "The cursor from the last page's next; absent for the first page.",
-            "schema": {
-              "type": "string"
             }
           }
         ],
@@ -40,53 +31,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "x-openbooks-page": true,
-                  "required": [
-                    "items"
-                  ],
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "email",
-                          "role"
-                        ],
-                        "properties": {
-                          "email": {
-                            "type": "string",
-                            "format": "email",
-                            "description": "The address the member was added by."
-                          },
-                          "user": {
-                            "type": "integer",
-                            "format": "int64",
-                            "minimum": 1,
-                            "description": "The user id they signed in with, once they have."
-                          },
-                          "role": {
-                            "type": "string",
-                            "enum": [
-                              "owner",
-                              "accountant",
-                              "staff",
-                              "viewer"
-                            ],
-                            "description": "Their role in the company."
-                          }
-                        }
-                      },
-                      "description": "This page's items, in order."
-                    },
-                    "next": {
-                      "type": "string",
-                      "description": "The cursor to pass as after for the next page; absent on the last."
-                    }
-                  }
+                  "type": "string"
                 }
               }
             }
@@ -94,11 +39,11 @@
         }
       }
     },
-    "/books/{org}/member.add": {
+    "/books/{org}/tool.call": {
       "post": {
-        "operationId": "member.add",
-        "description": "Adds a person by email with a role.",
-        "x-openbooks-word": "own",
+        "operationId": "tool.call",
+        "description": "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.",
+        "x-openbooks-word": "read",
         "x-openbooks-tool": false,
         "parameters": [
           {
@@ -111,15 +56,6 @@
               "format": "int64",
               "minimum": 1
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "The caller's key for this create: the same key and body get the first answer, another body a 409.",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "requestBody": {
@@ -130,24 +66,16 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "email",
-                  "role"
+                  "tool"
                 ],
                 "properties": {
-                  "email": {
+                  "tool": {
                     "type": "string",
-                    "format": "email",
-                    "description": "The address they will sign in with."
+                    "description": "The tool's name, as the tool list gives it."
                   },
-                  "role": {
+                  "arguments": {
                     "type": "string",
-                    "enum": [
-                      "owner",
-                      "accountant",
-                      "staff",
-                      "viewer"
-                    ],
-                    "description": "The role they get."
+                    "description": "The tool's arguments as one JSON object of text values, by the names its input schema gives; absent for none."
                   }
                 }
               }
@@ -155,116 +83,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Done, with nothing to answer."
-          },
-          "409": {
-            "description": "The key was sent with another body."
-          }
-        }
-      }
-    },
-    "/books/{org}/member.role": {
-      "post": {
-        "operationId": "member.role",
-        "description": "Gives a member another role; the last owner stays one.",
-        "x-openbooks-word": "own",
-        "x-openbooks-tool": false,
-        "parameters": [
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "description": "The company the operation is on.",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "What to write.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "email",
-                  "role"
-                ],
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "description": "The member's address."
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "owner",
-                      "accountant",
-                      "staff",
-                      "viewer"
-                    ],
-                    "description": "Their new role."
-                  }
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Done, with nothing to answer."
-          }
-        }
-      }
-    },
-    "/books/{org}/member.remove": {
-      "post": {
-        "operationId": "member.remove",
-        "description": "Takes a member off the list; the last owner stays.",
-        "x-openbooks-word": "own",
-        "x-openbooks-tool": false,
-        "parameters": [
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "description": "The company the operation is on.",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "What to write.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "description": "The member's address."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Done, with nothing to answer."
           }
         }
       }
@@ -1861,11 +1688,99 @@
         }
       }
     },
-    "/books/{org}/tools": {
+    "/books/{org}/members": {
       "get": {
-        "operationId": "tools",
-        "description": "Lists the tools offered to the caller, as an MCP tool list in JSON; each is called at tool.call.",
+        "operationId": "members",
+        "description": "Lists the company's members by email, a page at a time.",
         "x-openbooks-word": "read",
+        "x-openbooks-tool": true,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor from the last page's next; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-openbooks-page": true,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "email",
+                          "role"
+                        ],
+                        "properties": {
+                          "email": {
+                            "type": "string",
+                            "format": "email",
+                            "description": "The address the member was added by."
+                          },
+                          "user": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1,
+                            "description": "The user id they signed in with, once they have."
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "accountant",
+                              "staff",
+                              "viewer"
+                            ],
+                            "description": "Their role in the company."
+                          }
+                        }
+                      },
+                      "description": "This page's items, in order."
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "The cursor to pass as after for the next page; absent on the last."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/member.add": {
+      "post": {
+        "operationId": "member.add",
+        "description": "Adds a person by email with a role.",
+        "x-openbooks-word": "own",
         "x-openbooks-tool": false,
         "parameters": [
           {
@@ -1878,27 +1793,64 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "The caller's key for this create: the same key and body get the first answer, another body a 409.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "The answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "string"
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "role"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "The address they will sign in with."
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "accountant",
+                      "staff",
+                      "viewer"
+                    ],
+                    "description": "The role they get."
+                  }
                 }
               }
             }
           }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          },
+          "409": {
+            "description": "The key was sent with another body."
+          }
         }
       }
     },
-    "/books/{org}/tool.call": {
+    "/books/{org}/member.role": {
       "post": {
-        "operationId": "tool.call",
-        "description": "Calls an offered tool by name, answered in the agent view; the tool's own word is checked too.",
-        "x-openbooks-word": "read",
+        "operationId": "member.role",
+        "description": "Gives a member another role; the last owner stays one.",
+        "x-openbooks-word": "own",
         "x-openbooks-tool": false,
         "parameters": [
           {
@@ -1921,16 +1873,24 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "tool"
+                  "email",
+                  "role"
                 ],
                 "properties": {
-                  "tool": {
+                  "email": {
                     "type": "string",
-                    "description": "The tool's name, as the tool list gives it."
+                    "format": "email",
+                    "description": "The member's address."
                   },
-                  "arguments": {
+                  "role": {
                     "type": "string",
-                    "description": "The tool's arguments as one JSON object of text values, by the names its input schema gives; absent for none."
+                    "enum": [
+                      "owner",
+                      "accountant",
+                      "staff",
+                      "viewer"
+                    ],
+                    "description": "Their new role."
                   }
                 }
               }
@@ -1938,15 +1898,55 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "The answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "string"
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    },
+    "/books/{org}/member.remove": {
+      "post": {
+        "operationId": "member.remove",
+        "description": "Takes a member off the list; the last owner stays.",
+        "x-openbooks-word": "own",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "The member's address."
+                  }
                 }
               }
             }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
           }
         }
       }

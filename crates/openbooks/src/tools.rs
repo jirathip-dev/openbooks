@@ -49,7 +49,8 @@ pub struct Tools(Vec<(Operation, Serve, bool)>);
 
 impl Tools {
     pub fn new(mounts: &[Mount]) -> Self {
-        let ops = mounts.iter().flat_map(|m| m.operations.iter().map(|op| (*op, m.serve)));
+        let areas = mounts.iter().flat_map(|m| m.areas);
+        let ops = areas.flat_map(|a| a.operations().iter().map(|op| (*op, a.answers())));
         let tools = ops.filter(|(op, _)| op.is_tool() && !reaches_never(&op.output()));
         Self(
             tools
@@ -167,4 +168,8 @@ fn unhex(cursor: &str) -> Result<String, Error> {
             .ok_or_else(bad)
     });
     String::from_utf8(bytes.collect::<Result<_, _>>()?).map_err(|_| bad())
+}
+
+pub(crate) fn rows<T>(items: &[T], json: fn(&T) -> Json, cursor: fn(&T) -> String) -> Reply {
+    Reply::Rows(items.iter().map(|i| (json(i), cursor(i))).collect())
 }

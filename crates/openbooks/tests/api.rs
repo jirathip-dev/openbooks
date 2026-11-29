@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use openbooks::{BOOKS, Mount, Never, Operation, Page};
+use openbooks::{Area, BOOKS, Mount, Never, Operation, Page};
 use openbooks_core::{Email, Word};
 use serde_json::{Value, json};
 
@@ -247,22 +247,16 @@ fn the_check_fails_a_planted_violation_of_each_rule() -> Res<()> {
 const LEAKS: Operation = openbooks::read!("leak", Word::Read, "Answers a secret.", {} -> Never<String>);
 const SHOWS: Operation = openbooks::closed!("show", Word::Own, "Shows a secret to a person.", {} -> Never<String>);
 const QUIET: Operation = openbooks::write!("quiet", Word::Draft, "", { email: Email = "" } -> Page<String>);
+const LEAKING: Area = Area::of(&[LEAKS]);
+const SHOWING: Area = Area::of(&[SHOWS]);
+const QUIETED: Area = Area::of(&[QUIET]);
 
 #[test]
 fn a_declared_tool_answering_a_never_field_or_lacking_descriptions_fails_and_a_closed_one_may_answer_it() -> Res<()> {
-    let doc = |operations| {
-        serde_json::from_str::<Value>(
-            &Mount {
-                key: "t",
-                operations,
-                serve: BOOKS.serve,
-            }
-            .openapi(),
-        )
-    };
-    assert_eq!(rules(&doc(&[LEAKS])?), ["never"]);
-    assert_eq!(check(&doc(&[SHOWS])?), Vec::<String>::new());
-    assert_eq!(rules(&doc(&[QUIET])?), ["description"]);
-    assert_eq!(check(&doc(&[QUIET])?).len(), 2, "{:?}", check(&doc(&[QUIET])?));
+    let doc = |areas| serde_json::from_str::<Value>(&Mount { key: "t", areas }.openapi());
+    assert_eq!(rules(&doc(&[LEAKING])?), ["never"]);
+    assert_eq!(check(&doc(&[SHOWING])?), Vec::<String>::new());
+    assert_eq!(rules(&doc(&[QUIETED])?), ["description"]);
+    assert_eq!(check(&doc(&[QUIETED])?).len(), 2, "{:?}", check(&doc(&[QUIETED])?));
     Ok(())
 }

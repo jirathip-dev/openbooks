@@ -3,28 +3,31 @@ use std::sync::Arc;
 use openbooks_core::{ItemKind, OrgId, Quantity, Refusal, Word};
 use openbooks_db::audit::Record;
 use openbooks_db::chart;
-use openbooks_db::items::{self, Item, Unit};
+use openbooks_db::items;
+pub use openbooks_db::items::{Item, LineDefaults, Side, Unit};
 use sqlx::PgConnection;
 
-use crate::chart::{maybe, rows};
-use crate::members::{PAGE, Packs, pack_of, paged};
-use crate::openapi::{Json, map, text};
-use crate::{Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Schema, Shape};
+use crate::kernel::{PAGE, Packs, pack_of, paged};
+use crate::openapi::{Json, map, maybe, text};
+use crate::tools::rows;
+use crate::{Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Schema, Shape, Work};
 
-pub(crate) const UNITS: Operation = crate::read!("units", Word::Read, "Lists the company's units by code, a page at a time.", {
+pub(super) const AREA: Area = Area::of(&[UNITS, SAVE_UNIT, ITEMS, SAVE_ITEM, SYNC_ITEM]).serve(serve);
+
+const UNITS: Operation = crate::read!("units", Word::Read, "Lists the company's units by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Unit>);
 
-pub(crate) const SAVE_UNIT: Operation = crate::closed!("unit.save", Word::Approve, "Adds a unit to the company's list, or renames the one with its code.", {
+const SAVE_UNIT: Operation = crate::closed!("unit.save", Word::Approve, "Adds a unit to the company's list, or renames the one with its code.", {
     code: String = "The unit's code, unique in the company.",
     name: String = "Its name.",
 } -> ());
 
-pub(crate) const ITEMS: Operation = crate::read!("items", Word::Read, "Lists the catalogue's goods and services by code, a page at a time.", {
+const ITEMS: Operation = crate::read!("items", Word::Read, "Lists the catalogue's goods and services by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Item>);
 
-pub(crate) const SAVE_ITEM: Operation = crate::closed!("item.save", Word::Approve, "Adds an item to the catalogue, or changes the one with its code unless the host keeps it; one on a posted line keeps its kind and unit.", {
+const SAVE_ITEM: Operation = crate::closed!("item.save", Word::Approve, "Adds an item to the catalogue, or changes the one with its code unless the host keeps it; one on a posted line keeps its kind and unit.", {
     code: String = "The item's code, unique in the catalogue.",
     name: String = "Its name.",
     kind: ItemKind = "Whether it is stock, non-stock goods or a service.",
@@ -37,7 +40,7 @@ pub(crate) const SAVE_ITEM: Operation = crate::closed!("item.save", Word::Approv
     volume: Option<Quantity> = "The volume of one unit in litres.",
 } -> ());
 
-pub(crate) const SYNC_ITEM: Operation = crate::closed!("item.sync", Word::Approve, "Keeps an item in step with the host's own record, by its reference; one on a posted line keeps its kind and unit.", {
+const SYNC_ITEM: Operation = crate::closed!("item.sync", Word::Approve, "Keeps an item in step with the host's own record, by its reference; one on a posted line keeps its kind and unit.", {
     host_ref: String = "The host's reference for the item.",
     code: String = "The item's code, unique in the catalogue.",
     name: String = "Its name.",
@@ -235,7 +238,11 @@ fn item(i: &Item) -> Json {
     quantity(quantity(json, "weight", i.weight), "volume", i.volume)
 }
 
-pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
+fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
+    Box::pin(answer(ask))
+}
+
+async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
     let (n, after, org) = (i64::from(ask.rows()), ask.after()?, ask.org);
     let after = after.as_deref();
     match ask.tool {

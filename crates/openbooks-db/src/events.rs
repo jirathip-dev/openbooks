@@ -1,6 +1,6 @@
 use openbooks_core::{IdempotencyKey, OrgId, Origin, UserId};
 
-use crate::refused;
+use crate::schema::refused;
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 /// One change, written in the change's own transaction and handed to the host's hooks.

@@ -22,7 +22,7 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
 }
 
 async fn books(pool: PgPool) -> Res<(Openbooks<TestHost>, OrgId)> {
-    openbooks_db::migrate(&pool).await?;
+    openbooks_db::schema::migrate(&pool).await?;
     let books = Openbooks::new(TestHost::new(pool)).build();
     books.host().sign_in(person(1, "ann@example.com")?);
     let org = books
@@ -44,7 +44,7 @@ async fn audits(pool: &PgPool) -> Res<Vec<String>> {
 
 #[sqlx::test(migrations = false)]
 async fn a_write_under_a_host_that_rolls_back_leaves_no_row(pool: PgPool) -> Res<()> {
-    openbooks_db::migrate(&pool).await?;
+    openbooks_db::schema::migrate(&pool).await?;
     let books = Openbooks::new(TestHost::new(pool.clone())).build();
     books.host().sign_in(person(1, "ann@example.com")?);
     books.host().roll_back(true);
@@ -76,12 +76,13 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
         read, approve, approve, read, approve, read, approve, approve, approve, read, approve, approve,
     ];
     let words = [
-        [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
+        [read, read, approve].as_slice(),
         &chart,
-        &[read, approve, read, approve, read, approve, approve, read, read],
+        &[read, approve, read, approve, read, approve, approve],
+        &[read, Word::Own, Word::Own, Word::Own],
     ]
     .concat();
-    assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
+    assert_eq!(BOOKS.operations().map(Operation::word).collect::<Vec<_>>(), words);
     let (books, org) = books(pool).await?;
     for (n, role) in (2..).zip(Role::ALL) {
         let address = format!("member{n}@example.com");
@@ -265,8 +266,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
     let writes: Vec<&Operation> = BOOKS
-        .operations
-        .iter()
+        .operations()
         .filter(|op| !op.is_read() && op.name() != "tool.call")
         .collect();
     assert_eq!(writes.len(), 15);

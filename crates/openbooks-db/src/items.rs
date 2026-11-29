@@ -1,7 +1,7 @@
 use openbooks_core::{ItemKind, OrgId, Quantity};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::schema::refused;
 
 /// A unit the company counts goods and services in, by its code.
 #[derive(Debug, Clone, PartialEq, Eq)]

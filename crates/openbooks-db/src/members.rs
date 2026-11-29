@@ -1,7 +1,7 @@
-use openbooks_core::{Currency, Email, OrgId, Role, UserId};
-
-use crate::refused;
+use openbooks_core::{Email, OrgId, Role, UserId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
+
+use crate::schema::refused;
 
 /// One person on a company's member list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,36 +21,6 @@ fn member((email, user, role): Row) -> Result<Member, sqlx::Error> {
         user: user.map(UserId::new).transpose().map_err(refused)?,
         role: Role::parse(&role).map_err(refused)?,
     })
-}
-
-pub async fn create_org(db: &mut PgConnection, name: &str, base: Currency, pack: &str) -> Result<OrgId, sqlx::Error> {
-    let sql = "INSERT INTO ledger.org (name, base_currency, pack) VALUES ($1, $2, $3) RETURNING org_id";
-    let id: i64 = query_scalar(sql)
-        .bind(name)
-        .bind(base.code())
-        .bind(pack)
-        .fetch_one(&mut *db)
-        .await?;
-    let org = OrgId::new(id).map_err(refused)?;
-    crate::chart::add_project(db, org).await?;
-    Ok(org)
-}
-
-/// The name of the pack the company keeps its books under, if there is such a company.
-pub async fn org_pack(db: &mut PgConnection, org: OrgId) -> Result<Option<String>, sqlx::Error> {
-    query_scalar("SELECT pack FROM ledger.org WHERE org_id = $1")
-        .bind(org.get())
-        .fetch_optional(db)
-        .await
-}
-
-/// Holds the company's row until the transaction ends, so member writes run one at a time; false if there is none.
-pub async fn lock_org(db: &mut PgConnection, org: OrgId) -> Result<bool, sqlx::Error> {
-    let found = query("SELECT 1 FROM ledger.org WHERE org_id = $1 FOR UPDATE")
-        .bind(org.get())
-        .fetch_optional(db)
-        .await?;
-    Ok(found.is_some())
 }
 
 pub async fn member_by_user(db: &mut PgConnection, org: OrgId, user: UserId) -> Result<Option<Member>, sqlx::Error> {

@@ -1,5 +1,5 @@
 use openbooks_core::{NoTax, TaxPack};
-use openbooks_db::Migration;
+pub use openbooks_db::schema::Migration;
 
 use crate::{Hooks, Mount};
 

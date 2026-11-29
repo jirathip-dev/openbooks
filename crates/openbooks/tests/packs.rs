@@ -1,7 +1,7 @@
 use openbooks::testing::{ADDED, TestHost, TestPack, WITHHELD};
 use openbooks::{Error, Migration, NoPack, Openbooks, Pack, SignedIn};
 use openbooks_core::{Currency, Date, Document, Due, Email, Line, Money, Party, Rate, Refusal, Role, TaxLine, UserId};
-use openbooks_db::SchemaError;
+use openbooks_db::schema::SchemaError;
 use sqlx::{PgPool, query_as, query_scalar, raw_sql};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
@@ -103,7 +103,7 @@ async fn a_packs_migration_lands_in_its_own_schema_once_and_the_org_scope_check_
         name: "stray",
         sql: "CREATE TABLE ledger.stray (org_id bigint)",
     }];
-    let refused = openbooks_db::migrate_pack(&pool, "stray", &stray).await;
+    let refused = openbooks_db::schema::migrate_pack(&pool, "stray", &stray).await;
     assert!(
         matches!(&refused, Err(SchemaError::Pack(why)) if why.contains("outside pack_stray")),
         "{refused:?}"
@@ -112,7 +112,7 @@ async fn a_packs_migration_lands_in_its_own_schema_once_and_the_org_scope_check_
         .fetch_one(&pool)
         .await?;
     assert_eq!(kept, None);
-    let named = openbooks_db::migrate_pack(&pool, "x; drop", &[]).await;
+    let named = openbooks_db::schema::migrate_pack(&pool, "x; drop", &[]).await;
     assert!(matches!(named, Err(SchemaError::Pack(_))), "{named:?}");
     Ok(())
 }

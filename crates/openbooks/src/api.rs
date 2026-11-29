@@ -4,6 +4,8 @@ use openbooks_core::{AccountType, Date, Email, ItemKind, OrgId, Quantity, Role, 
 use openbooks_db::audit::AuditRow;
 use openbooks_db::members::Member;
 
+use crate::{Ask, Error, Reply, Serve, Work};
+
 /// How an operation reaches its callers: a read or a write offered as a tool, or a read or a write closed to tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -93,12 +95,62 @@ impl Operation {
     }
 }
 
-/// The operations a host mounts under one key, with `serve` answering those offered as tools; `openapi` writes their document.
+/// One area of a mount: its operations and the function that answers those offered as tools.
+#[derive(Debug, Clone, Copy)]
+pub struct Area {
+    name: &'static str,
+    operations: &'static [Operation],
+    serve: Serve,
+}
+
+impl Area {
+    /// An area with these operations and no tool to answer.
+    pub const fn of(operations: &'static [Operation]) -> Self {
+        Self {
+            name: "",
+            operations,
+            serve: no_tool,
+        }
+    }
+
+    #[must_use]
+    pub const fn serve(self, serve: Serve) -> Self {
+        Self { serve, ..self }
+    }
+
+    #[must_use]
+    pub const fn named(self, name: &'static str) -> Self {
+        Self { name, ..self }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn operations(&self) -> &'static [Operation] {
+        self.operations
+    }
+
+    pub(crate) fn answers(&self) -> Serve {
+        self.serve
+    }
+}
+
+fn no_tool(Ask { tool, .. }: Ask<'_>) -> Work<'_, Reply> {
+    Box::pin(async move { Err(Error::NoSuchTool(tool.to_owned())) })
+}
+
+/// The areas a host mounts under one key; `openapi` writes their document.
 #[derive(Debug, Clone, Copy)]
 pub struct Mount {
     pub key: &'static str,
-    pub operations: &'static [Operation],
-    pub serve: crate::Serve,
+    pub areas: &'static [Area],
+}
+
+impl Mount {
+    pub fn operations(&self) -> impl Iterator<Item = &'static Operation> {
+        self.areas.iter().flat_map(Area::operations)
+    }
 }
 
 /// The shape of a value on the wire: each field class with its schema marks.

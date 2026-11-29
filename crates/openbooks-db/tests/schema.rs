@@ -1,4 +1,4 @@
-use openbooks_db::{SchemaError, check, migrate, migrations};
+use openbooks_db::schema::{SchemaError, check, migrate, migrations};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;

@@ -1,6 +1,6 @@
 use openbooks::testing::TestHost;
 use openbooks::{
-    Ask, BOOKS, Error, Filter, Json, Mount, Never, Openbooks, Operation, Page, Reply, SignedIn, Tools, Via, Work,
+    Area, Ask, BOOKS, Error, Filter, Json, Mount, Never, Openbooks, Operation, Page, Reply, SignedIn, Tools, Via, Work,
 };
 use openbooks_core::{Currency, Email, OrgId, Role, UserId, Word};
 use serde_json::Value;
@@ -15,8 +15,7 @@ const REPORT: Operation = openbooks::read!("report", Word::Reports, "Reports on 
 const LEAKS: Operation = openbooks::read!("leak", Word::Read, "Answers secrets.", {} -> Page<Never<String>>);
 const PACK: Mount = Mount {
     key: "pack",
-    operations: &[PROPOSE, APPROVE, REPORT, LEAKS],
-    serve: serve_pack,
+    areas: &[Area::of(&[PROPOSE, APPROVE, REPORT, LEAKS]).serve(serve_pack)],
 };
 
 fn serve_pack(ask: Ask<'_>) -> Work<'_, Reply> {
@@ -36,7 +35,6 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
 }
 
 const READS: [&str; 8] = [
-    "members",
     "accounts",
     "account_roles",
     "dimensions",
@@ -44,6 +42,7 @@ const READS: [&str; 8] = [
     "terms",
     "units",
     "items",
+    "members",
 ];
 
 fn reads_and(more: &[&'static str]) -> Vec<&'static str> {
@@ -96,14 +95,14 @@ fn company_wide_reports_start_off_and_a_switch_turns_one_on_or_a_tool_off() -> R
     let tools = tools.switch("report", true)?.switch("members", false)?;
     assert_eq!(
         names(&tools, Role::Viewer, &viewer),
-        [&READS[1..], &["report"]].concat()
+        [&READS[..7], &["report"]].concat()
     );
     assert!(matches!(tools.switch("nothing", true), Err(Error::NoSuchTool(_))));
     Ok(())
 }
 
 async fn books(pool: PgPool, tools: Tools) -> Res<(Openbooks<TestHost>, OrgId)> {
-    openbooks_db::migrate(&pool).await?;
+    openbooks_db::schema::migrate(&pool).await?;
     let books = Openbooks::new(TestHost::new(pool)).tools(tools).build();
     books.host().sign_in(person(1, "ann@example.com")?);
     let org = books

@@ -22,6 +22,13 @@ pub(crate) fn map<const N: usize>(pairs: [(&str, Json); N]) -> Json {
     Json::Map(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
+pub(crate) fn maybe(json: Json, key: &str, value: Option<&String>) -> Json {
+    match value {
+        Some(value) => json.with(key, text(value)),
+        None => json,
+    }
+}
+
 impl Json {
     pub(crate) fn with(mut self, key: &str, value: Json) -> Self {
         if let Self::Map(pairs) = &mut self {
@@ -215,7 +222,7 @@ fn operation(op: &Operation) -> Json {
 impl Mount {
     /// The `OpenAPI` document of this mount: each operation under the mount's `key`, with the word it needs.
     pub fn openapi(&self) -> String {
-        let paths = self.operations.iter().map(|op| {
+        let paths = self.operations().map(|op| {
             let method = if op.is_read() { "get" } else { "post" };
             let path = format!("/{}/{{org}}/{}", self.key, op.name());
             (path, map([(method, operation(op))]))

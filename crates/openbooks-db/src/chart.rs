@@ -1,7 +1,7 @@
 use openbooks_core::{AccountType, Date, OrgId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
-use crate::refused;
+use crate::schema::refused;
 
 /// One account of a company's chart, by its code.
 #[derive(Debug, Clone, PartialEq, Eq)]

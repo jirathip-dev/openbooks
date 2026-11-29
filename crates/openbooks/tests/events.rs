@@ -71,7 +71,7 @@ fn key(text: &str) -> Res<Option<IdempotencyKey>> {
 }
 
 async fn books(pool: &PgPool) -> Res<(Openbooks<TestHost>, Recorder, OrgId)> {
-    openbooks_db::migrate(pool).await?;
+    openbooks_db::schema::migrate(pool).await?;
     let recorder = Recorder::default();
     let books = Openbooks::new(TestHost::new(pool.clone()))
         .hooks(recorder.clone())

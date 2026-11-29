@@ -2,11 +2,31 @@ use std::sync::Arc;
 
 use openbooks_core::{AccountType, Currency, Date, IdempotencyKey, OrgId, Refusal, Word};
 use openbooks_db::audit::Record;
-use openbooks_db::chart::{self, Account, Dimension, DimensionValue, RoleAccount, Terms};
+use openbooks_db::chart;
+pub use openbooks_db::chart::{Account, Dimension, DimensionValue, RoleAccount, Terms};
 
-use crate::members::{PAGE, pack_of, paged};
-use crate::openapi::{Json, map, text};
-use crate::{AccountRole, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Schema, Shape};
+use crate::kernel::{PAGE, pack_of, paged};
+use crate::openapi::{Json, map, maybe, text};
+use crate::tools::rows;
+use crate::{AccountRole, Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Schema, Shape, Work};
+
+pub(super) const AREA: Area = Area::of(&[
+    ACCOUNTS,
+    SAVE_ACCOUNT,
+    REQUIRE,
+    ACCOUNT_ROLES,
+    GIVE_ROLE,
+    DIMENSIONS,
+    ADD_DIMENSION,
+    RENAME_DIMENSION,
+    REMOVE_DIMENSION,
+    VALUES,
+    SAVE_VALUE,
+    SYNC_VALUE,
+    TERMS,
+    SAVE_TERMS,
+])
+.serve(serve);
 
 /// The roles the core's own postings look an account up by; a pack adds its own.
 pub const CORE_ROLES: &[AccountRole] = &[
@@ -28,11 +48,11 @@ pub const CORE_ROLES: &[AccountRole] = &[
     },
 ];
 
-pub(crate) const ACCOUNTS: Operation = crate::read!("accounts", Word::Read, "Lists the chart's accounts by code, a page at a time.", {
+const ACCOUNTS: Operation = crate::read!("accounts", Word::Read, "Lists the chart's accounts by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Account>);
 
-pub(crate) const SAVE_ACCOUNT: Operation = crate::closed!("account.save", Word::Approve, "Adds an account to the chart, or changes the one with its code; one with postings keeps its type.", {
+const SAVE_ACCOUNT: Operation = crate::closed!("account.save", Word::Approve, "Adds an account to the chart, or changes the one with its code; one with postings keeps its type.", {
     code: String = "The account's code, unique in the chart.",
     name: String = "Its name.",
     account_type: AccountType = "What it holds.",
@@ -41,51 +61,51 @@ pub(crate) const SAVE_ACCOUNT: Operation = crate::closed!("account.save", Word::
     currency: Option<String> = "The one currency it is kept in, by code; absent for any.",
 } -> ());
 
-pub(crate) const REQUIRE: Operation = crate::closed!("account.require", Word::Approve, "Says whether each line on an account needs a value of a dimension kind.", {
+const REQUIRE: Operation = crate::closed!("account.require", Word::Approve, "Says whether each line on an account needs a value of a dimension kind.", {
     account: String = "The account's code.",
     slot: u16 = "The kind's slot, 1 to 3.",
     required: bool = "Whether a line needs a value of it.",
 } -> ());
 
-pub(crate) const ACCOUNT_ROLES: Operation = crate::read!("account_roles", Word::Read, "Lists which account plays each role on a day.", {
+const ACCOUNT_ROLES: Operation = crate::read!("account_roles", Word::Read, "Lists which account plays each role on a day.", {
     on: Date = "The day.",
 } -> Page<RoleAccount>);
 
-pub(crate) const GIVE_ROLE: Operation = crate::closed!("account.role", Word::Approve, "Gives a role the core or the company's pack declares to an account from a day on.", {
+const GIVE_ROLE: Operation = crate::closed!("account.role", Word::Approve, "Gives a role the core or the company's pack declares to an account from a day on.", {
     role: String = "The role's key.",
     from: Date = "The first day the account plays it.",
     account: String = "The account's code.",
 } -> ());
 
-pub(crate) const DIMENSIONS: Operation = crate::read!("dimensions", Word::Read, "Lists the company's dimension kinds by slot: Project first, then up to two more.", {} -> Page<Dimension>);
+const DIMENSIONS: Operation = crate::read!("dimensions", Word::Read, "Lists the company's dimension kinds by slot: Project first, then up to two more.", {} -> Page<Dimension>);
 
-pub(crate) const ADD_DIMENSION: Operation = crate::closed!("dimension.add", Word::Approve, "Turns on a dimension kind in the next free slot; a company has at most three.", {
+const ADD_DIMENSION: Operation = crate::closed!("dimension.add", Word::Approve, "Turns on a dimension kind in the next free slot; a company has at most three.", {
     name: String = "Its name: Cost centre, Department, or one of the company's own.",
 } -> ())
 .creates();
 
-pub(crate) const RENAME_DIMENSION: Operation = crate::closed!("dimension.rename", Word::Approve, "Renames a dimension kind the company turned on.", {
+const RENAME_DIMENSION: Operation = crate::closed!("dimension.rename", Word::Approve, "Renames a dimension kind the company turned on.", {
     slot: u16 = "The kind's slot, 2 or 3.",
     name: String = "Its new name.",
 } -> ());
 
-pub(crate) const REMOVE_DIMENSION: Operation = crate::closed!("dimension.remove", Word::Approve, "Turns off a dimension kind no posted line carries a value of.", {
+const REMOVE_DIMENSION: Operation = crate::closed!("dimension.remove", Word::Approve, "Turns off a dimension kind no posted line carries a value of.", {
     slot: u16 = "The kind's slot, 2 or 3.",
 } -> ());
 
-pub(crate) const VALUES: Operation = crate::read!("dimension_values", Word::Read, "Lists a dimension kind's values by code, a page at a time.", {
+const VALUES: Operation = crate::read!("dimension_values", Word::Read, "Lists a dimension kind's values by code, a page at a time.", {
     slot: u16 = "The kind's slot, 1 to 3.",
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<DimensionValue>);
 
-pub(crate) const SAVE_VALUE: Operation = crate::closed!("dimension_value.save", Word::Approve, "Adds a value to a dimension kind, or changes the one with its code unless the host keeps it.", {
+const SAVE_VALUE: Operation = crate::closed!("dimension_value.save", Word::Approve, "Adds a value to a dimension kind, or changes the one with its code unless the host keeps it.", {
     slot: u16 = "The kind's slot, 1 to 3.",
     code: String = "The value's code, unique in its kind.",
     name: String = "Its name.",
     active: bool = "Whether new lines may carry it.",
 } -> ());
 
-pub(crate) const SYNC_VALUE: Operation = crate::closed!("dimension_value.sync", Word::Approve, "Keeps a value of a dimension kind in step with the host's own record, by its reference.", {
+const SYNC_VALUE: Operation = crate::closed!("dimension_value.sync", Word::Approve, "Keeps a value of a dimension kind in step with the host's own record, by its reference.", {
     slot: u16 = "The kind's slot, 1 to 3.",
     host_ref: String = "The host's reference for the value.",
     code: String = "The value's code, unique in its kind.",
@@ -93,11 +113,11 @@ pub(crate) const SYNC_VALUE: Operation = crate::closed!("dimension_value.sync", 
     active: bool = "Whether new lines may carry it.",
 } -> ());
 
-pub(crate) const TERMS: Operation = crate::read!("terms", Word::Read, "Lists the company's payment terms by code, a page at a time.", {
+const TERMS: Operation = crate::read!("terms", Word::Read, "Lists the company's payment terms by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Terms>);
 
-pub(crate) const SAVE_TERMS: Operation = crate::closed!("terms.save", Word::Approve, "Adds a payment term, or changes the one with its code.", {
+const SAVE_TERMS: Operation = crate::closed!("terms.save", Word::Approve, "Adds a payment term, or changes the one with its code.", {
     code: String = "The term's code.",
     name: String = "Its name.",
     days: u16 = "How many days after the document's date it is due.",
@@ -447,7 +467,11 @@ impl<H: Host + 'static> Openbooks<H> {
     }
 }
 
-pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
+fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
+    Box::pin(answer(ask))
+}
+
+async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
     let (n, after, org) = (i64::from(ask.rows()), ask.after()?, ask.org);
     let after = after.as_deref();
     let slot = ask.argument("slot").map(whole).transpose()?;
@@ -470,13 +494,9 @@ pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
             let roles = chart::roles_on(ask.db, org, on.ok_or(Refusal::BadDate)?).await?;
             Reply::One(Json::List(roles.iter().map(role).collect()))
         }
-        _ => return crate::items::serve(ask).await,
+        other => return Err(Error::NoSuchTool(other.to_owned())),
     };
     Ok(reply)
-}
-
-pub(crate) fn rows<T>(items: &[T], json: fn(&T) -> Json, cursor: fn(&T) -> String) -> Reply {
-    Reply::Rows(items.iter().map(|i| (json(i), cursor(i))).collect())
 }
 
 fn whole(value: &str) -> Result<u16, Error> {
@@ -499,13 +519,6 @@ fn day(value: &str) -> Result<Date, Error> {
 fn date(d: Date) -> Json {
     let month = d.month();
     text(&format!("{:04}-{:02}-{:02}", month.year(), month.month(), d.day()))
-}
-
-pub(crate) fn maybe(json: Json, key: &str, value: Option<&String>) -> Json {
-    match value {
-        Some(value) => json.with(key, text(value)),
-        None => json,
-    }
 }
 
 fn account(a: &Account) -> Json {
