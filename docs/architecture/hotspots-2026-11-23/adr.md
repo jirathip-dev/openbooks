@@ -126,6 +126,18 @@ it, each with its fixture.
 - A conflict in a generated list: take either side, run `sh ci/gen.sh`, commit. A conflict in an area's API
   document (two PRs on the same area): take either side, run `cargo test -p openbooks --test api`, commit.
 
+## As built (#117)
+
+PR #117 landed the decision with two small departures:
+
+- **`tool.call` is not in the every-write test (D5).** Its kind is a call, so `Operation::is_write` is false and
+  `common::writes("assistant")` is empty. The call writes nothing itself: each tool it reaches is an operation
+  declared and tested in its own area. `the_route_to_a_tool_is_no_write_of_its_own_and_still_takes_a_body` in
+  `tests/api.rs` holds that.
+- **`maybe` and `rows` did not move to `areas/chart.rs` with the rest of `chart.rs` (D2).** `maybe` went to
+  `openapi.rs` and `rows` to `tools.rs`. The chart and items areas use both (entries too, since #122), and D8 bans
+  an area from naming another, so they stay on the kernel side next to the JSON and the reply they build.
+
 ## The `.drover/arch.toml` lines
 
 Top-level keys go before any table. Each block is what the slice's PR adds or changes; `[[size]]` rules are checked

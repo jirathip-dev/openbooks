@@ -72,27 +72,22 @@ const CONTROL: &str = "WITH RECURSIVE down AS (SELECT account_id FROM ledger.acc
      FROM ledger.line l JOIN ledger.entry e USING (org_id, entry_id) \
      WHERE l.org_id = $1 AND e.posted_at IS NOT NULL AND l.account_id IN (SELECT account_id FROM down)";
 
-/// Fails unless each sub-ledger equals its control account: what the books of receivables and of payables posted to their control accounts, against what those accounts hold; answers the two balances.
-pub async fn ties(pool: &PgPool, org: OrgId) -> Res<(i64, i64)> {
-    let mut held = Vec::new();
-    for (role, own) in [
+/// Each control account's balance against what its sub-ledger's books posted to it: receivables, then payables.
+pub async fn ties(pool: &PgPool, org: OrgId) -> Res<[(i64, i64); 2]> {
+    let mut held = [(0, 0); 2];
+    for (tie, (role, own)) in held.iter_mut().zip([
         ("receivables", ["sales", "receipts"]),
         ("payables", ["purchases", "payments"]),
-    ] {
+    ]) {
         let own: Vec<String> = own.map(str::to_owned).to_vec();
-        let (control, sub): (i64, i64) = query_as(CONTROL)
+        *tie = query_as(CONTROL)
             .bind(org.get())
             .bind(role)
             .bind(own)
             .fetch_one(pool)
             .await?;
-        assert_eq!(control, sub, "the {role} sub-ledger strays from its control account");
-        held.push(control);
     }
-    match *held.as_slice() {
-        [receivables, payables] => Ok((receivables, payables)),
-        _ => Err("two sub-ledgers".into()),
-    }
+    Ok(held)
 }
 
 /// Whether the outcome is the rule broken about this subject.
