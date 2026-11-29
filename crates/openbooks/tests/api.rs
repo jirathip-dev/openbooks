@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::slice;
 
-use openbooks::{Area, BOOKS, Mount, Never, Operation, Page};
+use openbooks::{Area, BOOKS, Kind, Mount, Never, Operation, Page};
 use openbooks_core::{Email, Word};
 use serde_json::{Value, json};
 
@@ -248,6 +248,10 @@ fn a_declared_tool_answering_a_never_field_or_lacking_descriptions_fails_and_a_c
 #[test]
 fn the_route_to_a_tool_is_no_write_of_its_own_and_still_takes_a_body() -> Res<()> {
     assert!(common::writes("assistant").is_empty());
+    let closed = common::writes("members")
+        .into_iter()
+        .find(|op| op.name() == "member.add");
+    assert_eq!(closed.map(Operation::kind), Some(Kind::Closed));
     let doc = books()?;
     let call = pointed(&doc, "/paths/~1books~1{org}~1tool.call/post");
     assert!(call.get("requestBody").is_some());
