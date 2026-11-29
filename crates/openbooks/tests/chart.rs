@@ -1,7 +1,9 @@
 use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Account, Dimension, DimensionValue, Error, Openbooks, RoleAccount, SignedIn, Terms};
+use openbooks::{Account, Dimension, DimensionValue, Error, Openbooks, RoleAccount, Rule, SignedIn, Terms};
 use openbooks_core::{AccountType, Currency, Date, Email, IdempotencyKey, OrgId, Role, UserId, Word};
 use sqlx::{PgPool, query, query_scalar};
+
+mod common;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -107,25 +109,22 @@ async fn an_account_with_postings_keeps_its_type_and_none_sits_under_itself(pool
         .save_account(org, account("1100", AccountType::Liability, Some("1000")))
         .await;
     assert!(
-        matches!(&retyped, Err(Error::AccountPosted(code)) if code == "1100"),
+        common::broke(&retyped, Rule::ACCOUNT_POSTED, Some("1100")),
         "{retyped:?}"
     );
     let looped = books
         .save_account(org, account("1000", AccountType::Asset, Some("1100")))
         .await;
-    assert!(
-        matches!(&looped, Err(Error::ParentLoop(code)) if code == "1000"),
-        "{looped:?}"
-    );
+    assert!(common::broke(&looped, Rule::PARENT_LOOP, Some("1000")), "{looped:?}");
     let itself = books
         .save_account(org, account("1000", AccountType::Asset, Some("1000")))
         .await;
-    assert!(matches!(itself, Err(Error::ParentLoop(_))), "{itself:?}");
+    assert!(common::broke(&itself, Rule::PARENT_LOOP, Some("1000")), "{itself:?}");
     let orphan = books
         .save_account(org, account("1200", AccountType::Asset, Some("9999")))
         .await;
     assert!(
-        matches!(&orphan, Err(Error::NoSuchAccount(code)) if code == "9999"),
+        common::broke(&orphan, Rule::NO_SUCH_ACCOUNT, Some("9999")),
         "{orphan:?}"
     );
     let currency = Account {
@@ -188,7 +187,7 @@ async fn a_role_goes_to_an_account_from_a_day_only_when_the_core_or_the_companys
         .give_role(plain, "payables".to_owned(), Date::new(2026, 1, 1)?, "9999".to_owned())
         .await;
     assert!(
-        matches!(&missing, Err(Error::NoSuchAccount(code)) if code == "9999"),
+        common::broke(&missing, Rule::NO_SUCH_ACCOUNT, Some("9999")),
         "{missing:?}"
     );
     assert_eq!(audits(&pool, plain).await?, before);
@@ -239,16 +238,18 @@ async fn a_company_has_project_and_up_to_two_kinds_of_its_own_and_a_posted_kind_
     books.add_dimension(org, "Region".to_owned(), None).await?;
     let before = audits(&pool, org).await?;
     let fourth = books.add_dimension(org, "Department".to_owned(), None).await;
-    assert!(matches!(fourth, Err(Error::DimensionsFull)), "{fourth:?}");
+    assert!(common::broke(&fourth, Rule::DIMENSIONS_FULL, None), "{fourth:?}");
     let project = books.rename_dimension(org, 1, "Job".to_owned()).await;
-    assert!(matches!(project, Err(Error::ProjectDimension)), "{project:?}");
-    assert!(matches!(
-        books.remove_dimension(org, 1).await,
-        Err(Error::ProjectDimension)
+    assert!(common::broke(&project, Rule::PROJECT_DIMENSION, None), "{project:?}");
+    assert!(common::broke(
+        &books.remove_dimension(org, 1).await,
+        Rule::PROJECT_DIMENSION,
+        None
     ));
-    assert!(matches!(
-        books.remove_dimension(org, 4).await,
-        Err(Error::NoSuchDimension(4))
+    assert!(common::broke(
+        &books.remove_dimension(org, 4).await,
+        Rule::NO_SUCH_DIMENSION,
+        Some("4")
     ));
     books
         .save_account(org, account("1000", AccountType::Asset, None))
@@ -265,7 +266,7 @@ async fn a_company_has_project_and_up_to_two_kinds_of_its_own_and_a_posted_kind_
     post(&pool, org, &[("1000", 500, &[]), ("4000", -500, &[(2, "CC1")])], true).await?;
     let after_setup = audits(&pool, org).await?;
     let posted = books.remove_dimension(org, 2).await;
-    assert!(matches!(posted, Err(Error::DimensionPosted(2))), "{posted:?}");
+    assert!(common::broke(&posted, Rule::DIMENSION_POSTED, Some("2")), "{posted:?}");
     assert_eq!(audits(&pool, org).await?, after_setup);
     books.rename_dimension(org, 2, "Cost center".to_owned()).await?;
     books.remove_dimension(org, 3).await?;
@@ -312,7 +313,10 @@ async fn a_line_carries_one_value_per_kind_and_each_kind_its_account_requires(po
     books.require_dimension(org, "5000".to_owned(), 2, false).await?;
     post(&pool, org, &[("1000", 500, &[]), ("5000", -500, &[])], true).await?;
     let required = books.require_dimension(org, "5000".to_owned(), 3, true).await;
-    assert!(matches!(required, Err(Error::NoSuchDimension(3))), "{required:?}");
+    assert!(
+        common::broke(&required, Rule::NO_SUCH_DIMENSION, Some("3")),
+        "{required:?}"
+    );
     let snapshot: Option<String> = query_scalar(
         "SELECT after::text FROM ledger.audit WHERE org_id = $1 AND action = 'account.require' ORDER BY seq LIMIT 1",
     )
@@ -348,18 +352,16 @@ async fn a_value_the_host_syncs_by_its_reference_is_read_only_by_hand(pool: PgPo
     let by_hand = books
         .save_value(org, 1, "P7A".to_owned(), "Mine now".to_owned(), true)
         .await;
-    assert!(
-        matches!(&by_hand, Err(Error::Synced(code)) if code == "P7A"),
-        "{by_hand:?}"
-    );
+    assert!(common::broke(&by_hand, Rule::SYNCED, Some("P7A")), "{by_hand:?}");
     assert_eq!(audits(&pool, org).await?, before);
     let listed = books.dimension_values(org, 1, None).await?.items;
     let synced = value("P7A", "Bridge works", Some("job-7"));
     assert_eq!(listed, [synced, value("P8", "Tunnel works", None)]);
     assert!(matches!(books.dimension_values(org, 2, None).await, Ok(page) if page.items.is_empty()));
-    assert!(matches!(
-        books.save_value(org, 0, "X".to_owned(), "X".to_owned(), true).await,
-        Err(Error::NoSuchDimension(0))
+    assert!(common::broke(
+        &books.save_value(org, 0, "X".to_owned(), "X".to_owned(), true).await,
+        Rule::NO_SUCH_DIMENSION,
+        Some("0")
     ));
     assert_eq!(before, 5);
     Ok(())

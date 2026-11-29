@@ -1,7 +1,9 @@
 use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Account, Error, Item, LineDefaults, Openbooks, Side, SignedIn, Unit};
+use openbooks::{Account, Error, Item, LineDefaults, Openbooks, Rule, Side, SignedIn, Unit};
 use openbooks_core::{AccountType, Currency, Email, ItemKind, OrgId, Quantity, Refusal, Role, UserId, Word};
 use sqlx::{PgPool, query, query_scalar};
+
+mod common;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -112,10 +114,7 @@ async fn an_item_on_a_posted_line_keeps_its_kind_and_unit_and_a_line_takes_its_d
     let before = audits(&pool, org).await?;
     for changed in [item("W1", ItemKind::Service, "EA"), item("W1", ItemKind::Stock, "BOX")] {
         let refused = books.save_item(org, changed).await;
-        assert!(
-            matches!(&refused, Err(Error::ItemPosted(code)) if code == "W1"),
-            "{refused:?}"
-        );
+        assert!(common::broke(&refused, Rule::ITEM_POSTED, Some("W1")), "{refused:?}");
     }
     assert_eq!(audits(&pool, org).await?, before);
     let renamed = Item {
@@ -156,17 +155,14 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
     let (books, org) = open(&pool, "test").await?;
     let before = audits(&pool, org).await?;
     let unit = books.save_item(org, item("W1", ItemKind::Stock, "KG")).await;
-    assert!(
-        matches!(&unit, Err(Error::NoSuchUnit(code)) if code == "KG"),
-        "{unit:?}"
-    );
+    assert!(common::broke(&unit, Rule::NO_SUCH_UNIT, Some("KG")), "{unit:?}");
     let account = Item {
         purchase_account: Some("5000".to_owned()),
         ..item("W1", ItemKind::Stock, "EA")
     };
     let account = books.save_item(org, account).await;
     assert!(
-        matches!(&account, Err(Error::NoSuchAccount(code)) if code == "5000"),
+        common::broke(&account, Rule::NO_SUCH_ACCOUNT, Some("5000")),
         "{account:?}"
     );
     let tax = Item {
@@ -174,7 +170,7 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
         ..item("W1", ItemKind::Stock, "EA")
     };
     let tax = books.save_item(org, tax).await;
-    assert!(matches!(tax, Err(Error::Refused(Refusal::UnknownTaxCode))), "{tax:?}");
+    assert!(matches!(tax, Err(Error::Refused(Refusal::UNKNOWN_TAX_CODE))), "{tax:?}");
     assert_eq!(audits(&pool, org).await?, before);
     let withheld = Item {
         purchase_tax: Some("W3".to_owned()),
@@ -184,7 +180,7 @@ async fn an_item_names_only_a_unit_account_and_tax_code_the_company_has(pool: Pg
     let (plain, bare) = open(&pool, "none").await?;
     let untaxed = plain.save_item(bare, item("W1", ItemKind::Stock, "EA")).await;
     assert!(
-        matches!(untaxed, Err(Error::Refused(Refusal::UnknownTaxCode))),
+        matches!(untaxed, Err(Error::Refused(Refusal::UNKNOWN_TAX_CODE))),
         "{untaxed:?}"
     );
     let units = books.units(org, None).await?.items;
@@ -201,10 +197,7 @@ async fn a_synced_item_is_read_only_by_hand_and_keeps_its_kind_once_posted(pool:
     sync("S9A", ItemKind::Stock).await?;
     let before = audits(&pool, org).await?;
     let by_hand = books.save_item(org, item("S9A", ItemKind::Stock, "EA")).await;
-    assert!(
-        matches!(&by_hand, Err(Error::Synced(code)) if code == "S9A"),
-        "{by_hand:?}"
-    );
+    assert!(common::broke(&by_hand, Rule::SYNCED, Some("S9A")), "{by_hand:?}");
     assert_eq!(audits(&pool, org).await?, before);
     let synced = Item {
         host_ref: Some("sku-9".to_owned()),
@@ -213,10 +206,7 @@ async fn a_synced_item_is_read_only_by_hand_and_keeps_its_kind_once_posted(pool:
     assert_eq!(books.items(org, None).await?.items, [synced]);
     post(&pool, org, "S9A", true).await?;
     let retyped = sync("S9A", ItemKind::Service).await;
-    assert!(
-        matches!(&retyped, Err(Error::ItemPosted(code)) if code == "S9A"),
-        "{retyped:?}"
-    );
+    assert!(common::broke(&retyped, Rule::ITEM_POSTED, Some("S9A")), "{retyped:?}");
     assert_eq!(before.iter().filter(|r| *r == "item:host:sku-9").count(), 2);
     Ok(())
 }

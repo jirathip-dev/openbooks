@@ -1,5 +1,10 @@
 use crate::Refusal;
 
+impl Refusal {
+    pub const BAD_ROLE: Self = Self::Rule("a role is owner, accountant, staff or viewer");
+    pub const BAD_EMAIL: Self = Self::Rule("an email has a name, an @ and a domain");
+}
+
 /// The one permission an operation needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Word {
@@ -62,7 +67,7 @@ impl Role {
         Self::ALL
             .into_iter()
             .find(|r| r.as_str() == text)
-            .ok_or(Refusal::BadRole)
+            .ok_or(Refusal::BAD_ROLE)
     }
 }
 
@@ -75,7 +80,7 @@ impl Email {
         let text = text.trim().to_lowercase();
         match text.split_once('@') {
             Some((name, domain)) if !name.is_empty() && domain.contains('.') && !domain.contains('@') => Ok(Self(text)),
-            _ => Err(Refusal::BadEmail),
+            _ => Err(Refusal::BAD_EMAIL),
         }
     }
 

@@ -159,7 +159,7 @@ fn hex(cursor: &str) -> String {
 }
 
 fn unhex(cursor: &str) -> Result<String, Error> {
-    let bad = || Error::from(Refusal::BadId);
+    let bad = || Error::from(Refusal::BAD_ID);
     let bytes = cursor.as_bytes().chunks(2).map(|pair| {
         let pair = std::str::from_utf8(pair).map_err(|_| bad())?;
         (pair.len() == 2)

@@ -4,6 +4,12 @@ use std::fmt;
 use crate::scale::div_round;
 use crate::{BasisPoints, Quantity, Rate, Refusal};
 
+impl Refusal {
+    pub const BAD_CURRENCY: Self = Self::Rule("a currency is three capital letters with at most four minor places");
+    pub const OVERFLOW: Self = Self::Rule("the amount is too large");
+    pub const NO_WEIGHTS: Self = Self::Rule("an allocation needs at least one line with a weight");
+}
+
 /// A currency by its three-letter code and the number of its minor places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Currency {
@@ -13,11 +19,11 @@ pub struct Currency {
 
 impl Currency {
     pub fn new(code: &str, places: u8) -> Result<Self, Refusal> {
-        let code: [u8; 3] = code.as_bytes().try_into().map_err(|_| Refusal::BadCurrency)?;
+        let code: [u8; 3] = code.as_bytes().try_into().map_err(|_| Refusal::BAD_CURRENCY)?;
         if code.iter().all(u8::is_ascii_uppercase) && places <= 4 {
             Ok(Self { code, places })
         } else {
-            Err(Refusal::BadCurrency)
+            Err(Refusal::BAD_CURRENCY)
         }
     }
 
@@ -65,7 +71,7 @@ impl Money {
             .same(other)?
             .minor
             .checked_add(other.minor)
-            .ok_or(Refusal::Overflow)?;
+            .ok_or(Refusal::OVERFLOW)?;
         Ok(Self { minor, ..self })
     }
 
@@ -74,12 +80,12 @@ impl Money {
             .same(other)?
             .minor
             .checked_sub(other.minor)
-            .ok_or(Refusal::Overflow)?;
+            .ok_or(Refusal::OVERFLOW)?;
         Ok(Self { minor, ..self })
     }
 
     pub fn checked_neg(self) -> Result<Self, Refusal> {
-        let minor = self.minor.checked_neg().ok_or(Refusal::Overflow)?;
+        let minor = self.minor.checked_neg().ok_or(Refusal::OVERFLOW)?;
         Ok(Self { minor, ..self })
     }
 
@@ -98,7 +104,7 @@ impl Money {
         let numerator = i128::from(self.minor)
             .checked_mul(i128::from(rate.e8()))
             .and_then(|n| n.checked_mul(to.minor_per_major()))
-            .ok_or(Refusal::Overflow)?;
+            .ok_or(Refusal::OVERFLOW)?;
         let denominator = i128::from(Rate::SCALE) * self.currency.minor_per_major();
         Ok(Self {
             minor: div_round(numerator, denominator)?,
@@ -109,15 +115,15 @@ impl Money {
     /// This amount split across lines by weight, the parts summing to it to the last minor unit.
     pub fn allocate(self, weights: &[u64]) -> Result<Vec<Self>, Refusal> {
         let total: u128 = weights.iter().map(|w| u128::from(*w)).sum();
-        let total = i128::try_from(total).map_err(|_| Refusal::Overflow)?;
+        let total = i128::try_from(total).map_err(|_| Refusal::OVERFLOW)?;
         if total == 0 {
-            return Err(Refusal::NoWeights);
+            return Err(Refusal::NO_WEIGHTS);
         }
         let amount = i128::from(self.minor);
         let mut parts = Vec::with_capacity(weights.len());
         let mut remainders = Vec::with_capacity(weights.len());
         for (line, weight) in weights.iter().enumerate() {
-            let exact = amount.checked_mul(i128::from(*weight)).ok_or(Refusal::Overflow)?;
+            let exact = amount.checked_mul(i128::from(*weight)).ok_or(Refusal::OVERFLOW)?;
             parts.push(exact / total);
             remainders.push((Reverse((exact % total).unsigned_abs()), line));
         }
@@ -135,7 +141,7 @@ impl Money {
             .into_iter()
             .map(|minor| {
                 Ok(Self {
-                    minor: i64::try_from(minor).map_err(|_| Refusal::Overflow)?,
+                    minor: i64::try_from(minor).map_err(|_| Refusal::OVERFLOW)?,
                     ..self
                 })
             })
@@ -171,7 +177,7 @@ pub struct Valued {
 impl Valued {
     pub fn at(amount: Money, rate: Rate, base: Currency) -> Result<Self, Refusal> {
         if amount.currency == base && rate != Rate::ONE {
-            return Err(Refusal::BadRate);
+            return Err(Refusal::BAD_RATE);
         }
         Ok(Self {
             amount,

@@ -58,15 +58,15 @@ fn the_test_pack_adds_a_tax_due_on_settlement_and_withholds_one_from_what_a_sett
     assert_eq!(tax.document_tax(&document(&[(100, &[])])?)?, []);
     assert_eq!(
         tax.document_tax(&document(&[(100, &["W3"])])?),
-        Err(Refusal::UnknownTaxCode)
+        Err(Refusal::UNKNOWN_TAX_CODE)
     );
-    assert_eq!(tax.settlement_tax(&half, &["T7"]), Err(Refusal::UnknownTaxCode));
+    assert_eq!(tax.settlement_tax(&half, &["T7"]), Err(Refusal::UNKNOWN_TAX_CODE));
     assert_eq!(tax.check_party(&invoice.party), Ok(()));
     let anonymous = Party {
         tax_id: None,
         ..invoice.party
     };
-    assert!(matches!(tax.check_party(&anonymous), Err(Refusal::Party(_))));
+    assert!(matches!(tax.check_party(&anonymous), Err(Refusal::Rule(_))));
     assert_eq!(tax.note_reasons().len(), 1);
     let roles: Vec<_> = pack.account_roles().iter().map(|r| Some(r.key)).collect();
     assert!(pack.chart().iter().all(|a| roles.contains(&a.role)));

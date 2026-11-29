@@ -1,5 +1,13 @@
 use crate::Refusal;
 
+impl Refusal {
+    pub const BAD_ID: Self = Self::Rule("an id is above zero");
+    pub const BAD_MONTH: Self = Self::Rule("a month is 1 to 12 in a year 1 to 9999");
+    pub const BAD_DATE: Self = Self::Rule("a date is a day its month has, in a year 1 to 9999");
+    pub const BAD_KEY: Self = Self::Rule("an idempotency key is 1 to 255 visible characters");
+    pub const BAD_ORIGIN: Self = Self::Rule("an origin is 1 to 255 visible characters");
+}
+
 macro_rules! id {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
@@ -11,7 +19,7 @@ macro_rules! id {
                 if value > 0 {
                     Ok(Self(value))
                 } else {
-                    Err(Refusal::BadId)
+                    Err(Refusal::BAD_ID)
                 }
             }
 
@@ -47,7 +55,7 @@ impl Month {
         if (1..=9999).contains(&year) && (1..=12).contains(&month) {
             Ok(Self { year, month })
         } else {
-            Err(Refusal::BadMonth)
+            Err(Refusal::BAD_MONTH)
         }
     }
 
@@ -84,12 +92,12 @@ macro_rules! token {
 
 token!(
     IdempotencyKey,
-    BadKey,
+    BAD_KEY,
     "The caller's key for one create: sent again, it gets the first answer."
 );
 token!(
     Origin,
-    BadOrigin,
+    BAD_ORIGIN,
     "The host's own reference for a change its code made, so it knows its own events."
 );
 
@@ -102,7 +110,7 @@ pub struct Date {
 
 impl Date {
     pub fn new(year: u16, month: u8, day: u8) -> Result<Self, Refusal> {
-        let month = Month::new(year, month).map_err(|_| Refusal::BadDate)?;
+        let month = Month::new(year, month).map_err(|_| Refusal::BAD_DATE)?;
         let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
         let days = match month.month() {
             2 if leap => 29,
@@ -113,7 +121,7 @@ impl Date {
         if (1..=days).contains(&day) {
             Ok(Self { month, day })
         } else {
-            Err(Refusal::BadDate)
+            Err(Refusal::BAD_DATE)
         }
     }
 

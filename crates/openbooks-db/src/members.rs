@@ -1,6 +1,7 @@
 use openbooks_core::{Email, OrgId, Role, UserId};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
+use crate::audit::Record;
 use crate::schema::refused;
 
 /// One person on a company's member list.
@@ -14,6 +15,12 @@ pub struct Member {
 type Row = (String, Option<i64>, String);
 
 const COLUMNS: &str = "email, user_id, role";
+
+/// A member by email, as the audit log files them.
+pub fn record(email: &Email) -> Record {
+    let state = "SELECT (to_jsonb(m) - 'org_id')::text FROM ledger.member m WHERE org_id = $1 AND email = $2";
+    Record::new(format!("member:{}", email.as_str()), state).text(email.as_str())
+}
 
 fn member((email, user, role): Row) -> Result<Member, sqlx::Error> {
     Ok(Member {

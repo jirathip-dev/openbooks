@@ -1,7 +1,16 @@
 use openbooks_core::{Currency, OrgId};
 use sqlx::{PgConnection, query, query_scalar};
 
+use crate::audit::Record;
 use crate::schema::refused;
+
+/// The company's own row, as the audit log files it.
+pub fn record() -> Record {
+    Record::new(
+        "company".to_owned(),
+        "SELECT to_jsonb(o)::text FROM ledger.org o WHERE org_id = $1",
+    )
+}
 
 pub async fn create_org(db: &mut PgConnection, name: &str, base: Currency, pack: &str) -> Result<OrgId, sqlx::Error> {
     let sql = "INSERT INTO ledger.org (name, base_currency, pack) VALUES ($1, $2, $3) RETURNING org_id";

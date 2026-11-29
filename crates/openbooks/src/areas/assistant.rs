@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use openbooks_core::{OrgId, Word};
-use openbooks_db::audit::Record;
-use openbooks_db::members;
+use openbooks_db::{members, org};
 use sqlx::PgConnection;
 
 use crate::tools::{answer, listing};
@@ -40,7 +39,7 @@ impl<H: Host + 'static> Openbooks<H> {
             .join(" ");
         let work = served(serve, org, op, arguments);
         match op.kind() {
-            Kind::Write => self.write(org, op, Record::Company, detail, None, work).await,
+            Kind::Write => self.write(org, op, org::record(), detail, None, work).await,
             Kind::Read | Kind::ClosedRead | Kind::Closed => self.read(org, op, work).await,
         }
     }

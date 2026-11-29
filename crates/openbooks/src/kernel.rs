@@ -9,11 +9,16 @@ use openbooks_db::org;
 use openbooks_db::schema::{self, SchemaError};
 use sqlx::{PgConnection, PgPool};
 
-use crate::{BOOKS, Error, Hooks, Host, NoPack, Operation, Pack, Page, SignedIn, Tools, Work};
+use crate::{BOOKS, Error, Hooks, Host, NoPack, Operation, Pack, Page, Rule, SignedIn, Tools, Work};
 
 pub(crate) type Packs = Arc<BTreeMap<&'static str, Arc<dyn Pack>>>;
 
 pub(crate) const PAGE: u16 = 100;
+
+impl Rule {
+    pub const NO_SUCH_ACCOUNT: Self = Self::new("the chart has no account {}");
+    pub const SYNCED: Self = Self::new("{} is kept in step by the host: it is read-only here");
+}
 
 /// The books, embedded in a host.
 pub struct Openbooks<H> {
@@ -116,7 +121,7 @@ impl<H: Host + 'static> Openbooks<H> {
                     let org = org::create_org(db, &name, base, pack).await?;
                     members::add(db, org, &call.signed.email, Role::Owner).await?;
                     members::tie(db, org, &call.signed.email, call.signed.user).await?;
-                    call.record(db, org, "company.create", &name, &Record::Company, None)
+                    call.record(db, org, "company.create", &name, &org::record(), None)
                         .await?;
                     call.remember(db, key.as_ref(), org.store()).await?;
                     Ok(org)
@@ -260,7 +265,7 @@ impl Answer for OrgId {
     }
 
     fn load(stored: Option<&str>) -> Result<Self, Error> {
-        let id = stored.and_then(|s| s.parse().ok()).ok_or(Refusal::BadId)?;
+        let id = stored.and_then(|s| s.parse().ok()).ok_or(Refusal::BAD_ID)?;
         Ok(OrgId::new(id)?)
     }
 }
@@ -287,7 +292,7 @@ impl<H: Host> Call<H> {
         if let Some(member) = members::member_by_user(db, org, signed.user).await? {
             return Ok(member);
         }
-        let record = Record::Member(signed.email.clone());
+        let record = members::record(&signed.email);
         let before = audit::snapshot(db, org, &record).await?;
         if let Some(member) = members::tie(db, org, &signed.email, signed.user).await? {
             let detail = signed.email.as_str();
@@ -353,6 +358,6 @@ impl<H: Host> Call<H> {
 }
 
 pub(crate) async fn pack_of(packs: &Packs, db: &mut PgConnection, org: OrgId) -> Result<Arc<dyn Pack>, Error> {
-    let name = org::org_pack(db, org).await?.ok_or(Refusal::BadId)?;
+    let name = org::org_pack(db, org).await?.ok_or(Refusal::BAD_ID)?;
     packs.get(name.as_str()).cloned().ok_or(Error::NoSuchPack(name))
 }

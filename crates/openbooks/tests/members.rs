@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use openbooks::testing::TestHost;
-use openbooks::{AuditRow, BOOKS, Error, Filter, Host, Member, Openbooks, Operation, Record, Scope, SignedIn, Via};
+use openbooks::{AuditRow, BOOKS, Error, Filter, Host, Member, Openbooks, Operation, Rule, Scope, SignedIn, Via};
 use openbooks_core::{Currency, Email, OrgId, Origin, ProjectId, Refusal, Role, UserId, Word};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
@@ -10,6 +10,8 @@ use sqlx::{PgPool, query_scalar, raw_sql};
 mod walk;
 
 use walk::{call, without_ids};
+
+mod common;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -192,17 +194,19 @@ async fn the_last_owner_cannot_be_removed_or_lowered(pool: PgPool) -> Res<()> {
     let (books, org) = books(pool.clone()).await?;
     let (ann, bob) = (email("ann@example.com")?, email("bob@example.com")?);
     let lowered = books.change_role(org, ann.clone(), Role::Accountant).await;
-    assert!(matches!(lowered, Err(Error::LastOwner)), "{lowered:?}");
-    assert!(matches!(
-        books.remove_member(org, ann.clone()).await,
-        Err(Error::LastOwner)
+    assert!(common::broke(&lowered, Rule::LAST_OWNER, None), "{lowered:?}");
+    assert!(common::broke(
+        &books.remove_member(org, ann.clone()).await,
+        Rule::LAST_OWNER,
+        None
     ));
     books.add_member(org, bob.clone(), Role::Owner, None).await?;
     books.change_role(org, ann.clone(), Role::Accountant).await?;
     books.host().sign_in(person(2, "bob@example.com")?);
-    assert!(matches!(
-        books.remove_member(org, bob.clone()).await,
-        Err(Error::LastOwner)
+    assert!(common::broke(
+        &books.remove_member(org, bob.clone()).await,
+        Rule::LAST_OWNER,
+        None
     ));
     books.remove_member(org, ann.clone()).await?;
     let left = books.members(org, None).await?.items;
@@ -397,7 +401,7 @@ async fn the_log_filters_by_record_person_and_kind_and_names_the_way_each_change
         ]
     );
     let pat = Filter {
-        record: Some(Record::Member(email("pat@example.com")?)),
+        record: Some(openbooks_db::members::record(&email("pat@example.com")?)),
         ..Filter::default()
     };
     assert_eq!(
@@ -442,6 +446,6 @@ async fn the_log_keeps_the_changes_in_a_time_span_and_goes_on_from_a_cursor(pool
     let rest = books.audit(org, Filter::default(), Some(first)).await?;
     assert_eq!((rest.items.len(), rest.next), (1, None));
     let bad = books.audit(org, Filter::default(), Some("x".to_owned())).await;
-    assert!(matches!(bad, Err(Error::Refused(Refusal::BadId))), "{bad:?}");
+    assert!(matches!(bad, Err(Error::Refused(Refusal::BAD_ID))), "{bad:?}");
     Ok(())
 }

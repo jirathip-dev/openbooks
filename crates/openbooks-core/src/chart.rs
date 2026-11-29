@@ -1,5 +1,10 @@
 use crate::Refusal;
 
+impl Refusal {
+    pub const BAD_ACCOUNT_TYPE: Self = Self::Rule("an account type is asset, liability, equity, income or expense");
+    pub const BAD_ITEM_KIND: Self = Self::Rule("an item kind is stock, non_stock or service");
+}
+
 /// What an account holds: the five classes every chart is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AccountType {
@@ -27,7 +32,7 @@ impl AccountType {
         Self::ALL
             .into_iter()
             .find(|t| t.as_str() == text)
-            .ok_or(Refusal::BadAccountType)
+            .ok_or(Refusal::BAD_ACCOUNT_TYPE)
     }
 }
 
@@ -54,6 +59,6 @@ impl ItemKind {
         Self::ALL
             .into_iter()
             .find(|k| k.as_str() == text)
-            .ok_or(Refusal::BadItemKind)
+            .ok_or(Refusal::BAD_ITEM_KIND)
     }
 }

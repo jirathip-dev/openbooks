@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use openbooks_core::{ItemKind, OrgId, Quantity, Refusal, Word};
-use openbooks_db::audit::Record;
 use openbooks_db::chart;
 use openbooks_db::items;
 pub use openbooks_db::items::{Item, LineDefaults, Side, Unit};
@@ -10,9 +9,14 @@ use sqlx::PgConnection;
 use crate::kernel::{PAGE, Packs, pack_of, paged};
 use crate::openapi::{Json, map, maybe, text};
 use crate::tools::rows;
-use crate::{Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Schema, Shape, Work};
+use crate::{Area, Ask, Error, Field, Host, Openbooks, Operation, Page, Reply, Rule, Schema, Shape, Work};
 
 pub(super) const AREA: Area = Area::of(&[UNITS, SAVE_UNIT, ITEMS, SAVE_ITEM, SYNC_ITEM]).serve(serve);
+
+impl Rule {
+    pub const NO_SUCH_UNIT: Self = Self::new("the company has no unit {}");
+    pub const ITEM_POSTED: Self = Self::new("item {} is on posted lines: its kind and unit stay");
+}
 
 const UNITS: Operation = crate::read!("units", Word::Read, "Lists the company's units by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
@@ -108,11 +112,11 @@ impl Shape for Item {
 
 async fn check_item(packs: &Packs, db: &mut PgConnection, org: OrgId, item: &Item) -> Result<(), Error> {
     if !items::unit_exists(db, org, &item.unit).await? {
-        return Err(Error::NoSuchUnit(item.unit.clone()));
+        return Err(Rule::NO_SUCH_UNIT.broken_by(&item.unit));
     }
     for code in [&item.sales_account, &item.purchase_account].into_iter().flatten() {
         if chart::account_by_code(db, org, code).await?.is_none() {
-            return Err(Error::NoSuchAccount(code.clone()));
+            return Err(Rule::NO_SUCH_ACCOUNT.broken_by(code));
         }
     }
     let pack = pack_of(packs, db, org).await?;
@@ -120,7 +124,7 @@ async fn check_item(packs: &Packs, db: &mut PgConnection, org: OrgId, item: &Ite
     let known = |code: &str| tax.added().iter().chain(tax.withheld()).any(|k| k.code == code);
     for code in [&item.sales_tax, &item.purchase_tax].into_iter().flatten() {
         if !known(code) {
-            return Err(Refusal::UnknownTaxCode.into());
+            return Err(Refusal::UNKNOWN_TAX_CODE.into());
         }
     }
     Ok(())
@@ -129,7 +133,7 @@ async fn check_item(packs: &Packs, db: &mut PgConnection, org: OrgId, item: &Ite
 async fn keep_kind_and_unit(db: &mut PgConnection, org: OrgId, old: Option<Item>, new: &Item) -> Result<(), Error> {
     let Some(old) = old else { return Ok(()) };
     if (old.kind != new.kind || old.unit != new.unit) && items::item_posted(db, org, &old.code).await? {
-        return Err(Error::ItemPosted(old.code));
+        return Err(Rule::ITEM_POSTED.broken_by(old.code));
     }
     Ok(())
 }
@@ -149,7 +153,7 @@ impl<H: Host + 'static> Openbooks<H> {
     /// Adds the unit or renames the one with its code.
     pub async fn save_unit(&self, org: OrgId, unit: Unit) -> Result<(), Error> {
         let detail = format!("{} {}", unit.code, unit.name);
-        let record = Record::Unit(unit.code.clone());
+        let record = items::unit_record(&unit.code);
         self.write(org, SAVE_UNIT, record, detail, None, move |db| {
             Box::pin(async move { Ok(items::save_unit(db, org, &unit).await?) })
         })
@@ -171,13 +175,13 @@ impl<H: Host + 'static> Openbooks<H> {
     pub async fn save_item(&self, org: OrgId, item: Item) -> Result<(), Error> {
         let packs = Arc::clone(&self.packs);
         let detail = format!("{} {} {}", item.code, item.kind.as_str(), item.name);
-        let record = Record::Item(item.code.clone());
+        let record = items::item_record(&item.code);
         let item = Item { host_ref: None, ..item };
         self.write(org, SAVE_ITEM, record, detail, None, move |db| {
             Box::pin(async move {
                 let old = items::item_by_code(db, org, &item.code).await?;
                 if old.as_ref().is_some_and(|old| old.host_ref.is_some()) {
-                    return Err(Error::Synced(item.code));
+                    return Err(Rule::SYNCED.broken_by(item.code));
                 }
                 check_item(&packs, db, org, &item).await?;
                 keep_kind_and_unit(db, org, old, &item).await?;
@@ -191,7 +195,7 @@ impl<H: Host + 'static> Openbooks<H> {
     pub async fn sync_item(&self, org: OrgId, host_ref: String, item: Item) -> Result<(), Error> {
         let packs = Arc::clone(&self.packs);
         let detail = format!("{host_ref} {} {} {}", item.code, item.kind.as_str(), item.name);
-        let record = Record::SyncedItem(host_ref.clone());
+        let record = items::synced_item_record(&host_ref);
         let item = Item {
             host_ref: Some(host_ref.clone()),
             ..item

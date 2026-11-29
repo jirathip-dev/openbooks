@@ -1,4 +1,4 @@
-frozen = [".github/workflows/ci.yml"]
+frozen = [".github/workflows/ci.yml", "crates/openbooks-core/src/refusal.rs", "crates/openbooks/src/error.rs"]
 shared = ["Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md", "crates/openbooks-db/src/members.rs"]
 generated = [
     "crates/openbooks-core/src/lib.rs",

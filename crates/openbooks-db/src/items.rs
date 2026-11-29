@@ -1,7 +1,30 @@
 use openbooks_core::{ItemKind, OrgId, Quantity};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
+use crate::audit::Record;
 use crate::schema::refused;
+
+const ITEM_STATE: &str = "SELECT (to_jsonb(i) - 'org_id')::text FROM ledger.item i WHERE org_id = $1 AND code = $2";
+
+const SYNCED_STATE: &str =
+    "SELECT (to_jsonb(i) - 'org_id')::text FROM ledger.item i WHERE org_id = $1 AND host_ref = $2";
+
+const UNIT_STATE: &str = "SELECT (to_jsonb(u) - 'org_id')::text FROM ledger.unit u WHERE org_id = $1 AND code = $2";
+
+/// An item by code, as the audit log files it.
+pub fn item_record(code: &str) -> Record {
+    Record::new(format!("item:{code}"), ITEM_STATE).text(code)
+}
+
+/// An item by the host's reference, as the audit log files it.
+pub fn synced_item_record(host_ref: &str) -> Record {
+    Record::new(format!("item:host:{host_ref}"), SYNCED_STATE).text(host_ref)
+}
+
+/// A unit by code, as the audit log files it.
+pub fn unit_record(code: &str) -> Record {
+    Record::new(format!("unit:{code}"), UNIT_STATE).text(code)
+}
 
 /// A unit the company counts goods and services in, by its code.
 #[derive(Debug, Clone, PartialEq, Eq)]

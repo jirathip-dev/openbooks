@@ -1,5 +1,4 @@
 use openbooks_core::{Email, IdempotencyKey, OrgId, Role, Word};
-use openbooks_db::audit::Record;
 use openbooks_db::members;
 pub use openbooks_db::members::Member;
 use openbooks_db::org;
@@ -7,9 +6,15 @@ use sqlx::PgConnection;
 
 use crate::kernel::{PAGE, paged};
 use crate::openapi::{Json, map, text};
-use crate::{Area, Ask, Error, Host, Openbooks, Operation, Page, Reply, Work};
+use crate::{Area, Ask, Error, Host, Openbooks, Operation, Page, Reply, Rule, Work};
 
 pub(super) const AREA: Area = Area::of(&[MEMBERS, ADD_MEMBER, CHANGE_ROLE, REMOVE_MEMBER]).serve(serve);
+
+impl Rule {
+    pub const ALREADY_MEMBER: Self = Self::new("{} is a member already");
+    pub const NO_SUCH_MEMBER: Self = Self::new("{} is not a member");
+    pub const LAST_OWNER: Self = Self::new("a company always has an owner: the last one stays");
+}
 
 fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
     Box::pin(async move {
@@ -63,14 +68,14 @@ impl<H: Host + 'static> Openbooks<H> {
         key: Option<IdempotencyKey>,
     ) -> Result<(), Error> {
         let detail = format!("{} as {}", email.as_str(), role.as_str());
-        let record = Record::Member(email.clone());
+        let record = members::record(&email);
         self.write(org, ADD_MEMBER, record, detail, key, move |db| {
             Box::pin(async move {
                 org::lock_org(db, org).await?;
                 if members::add(db, org, &email, role).await? {
                     Ok(())
                 } else {
-                    Err(Error::AlreadyMember(email))
+                    Err(Rule::ALREADY_MEMBER.broken_by(email.as_str()))
                 }
             })
         })
@@ -79,7 +84,7 @@ impl<H: Host + 'static> Openbooks<H> {
 
     pub async fn change_role(&self, org: OrgId, email: Email, role: Role) -> Result<(), Error> {
         let detail = format!("{} to {}", email.as_str(), role.as_str());
-        let record = Record::Member(email.clone());
+        let record = members::record(&email);
         self.write(org, CHANGE_ROLE, record, detail, None, move |db| {
             Box::pin(async move {
                 keep_an_owner(db, org, &email, role != Role::Owner).await?;
@@ -91,7 +96,7 @@ impl<H: Host + 'static> Openbooks<H> {
 
     pub async fn remove_member(&self, org: OrgId, email: Email) -> Result<(), Error> {
         let detail = email.as_str().to_owned();
-        let record = Record::Member(email.clone());
+        let record = members::record(&email);
         self.write(org, REMOVE_MEMBER, record, detail, None, move |db| {
             Box::pin(async move {
                 keep_an_owner(db, org, &email, true).await?;
@@ -113,9 +118,9 @@ fn member(m: &Member) -> Json {
 async fn keep_an_owner(db: &mut PgConnection, org: OrgId, email: &Email, leaves: bool) -> Result<(), Error> {
     org::lock_org(db, org).await?;
     let member = members::member_by_email(db, org, email).await?;
-    let member = member.ok_or_else(|| Error::NoSuchMember(email.clone()))?;
+    let member = member.ok_or_else(|| Rule::NO_SUCH_MEMBER.broken_by(email.as_str()))?;
     if leaves && member.role == Role::Owner && members::owners(db, org).await? <= 1 {
-        return Err(Error::LastOwner);
+        return Err(Rule::LAST_OWNER.broken());
     }
     Ok(())
 }

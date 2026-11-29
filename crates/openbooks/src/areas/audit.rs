@@ -24,7 +24,7 @@ impl<H: Host + 'static> Openbooks<H> {
         let after = after
             .map(|a| a.parse::<i64>())
             .transpose()
-            .map_err(|_| Refusal::BadId)?;
+            .map_err(|_| Refusal::BAD_ID)?;
         self.read(org, AUDIT, move |db| {
             Box::pin(async move {
                 let items = audit::list(db, org, &filter, after, i64::from(PAGE) + 1).await?;

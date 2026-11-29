@@ -2,9 +2,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use openbooks::testing::TestHost;
-use openbooks::{Error, Event, Hooks, Openbooks, SignedIn, Via, Work};
+use openbooks::{Error, Event, Hooks, Openbooks, Rule, SignedIn, Via, Work};
 use openbooks_core::{Currency, Email, IdempotencyKey, OrgId, Origin, Role, UserId};
 use sqlx::{PgConnection, PgPool, query_as, query_scalar};
+
+mod common;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -139,7 +141,10 @@ async fn a_create_sent_twice_with_its_key_writes_once_and_another_body_is_refuse
     let other = books.add_member(org, bob.clone(), Role::Viewer, key("add-bob")?).await;
     assert!(matches!(other, Err(Error::KeyReused)), "{other:?}");
     let unkeyed = books.add_member(org, bob, Role::Staff, None).await;
-    assert!(matches!(unkeyed, Err(Error::AlreadyMember(_))), "{unkeyed:?}");
+    assert!(
+        common::broke(&unkeyed, Rule::ALREADY_MEMBER, Some("bob@example.com")),
+        "{unkeyed:?}"
+    );
     let base = Currency::new("XTS", 2)?;
     let first = books.create_company("Beta", base, "none", key("open-beta")?).await?;
     assert_eq!(
