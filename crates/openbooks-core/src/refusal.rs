@@ -22,6 +22,7 @@ pub enum Refusal {
     BadTime,
     BadAccountType,
     BadContactKind,
+    BadItemKind,
 }
 
 impl fmt::Display for Refusal {
@@ -44,6 +45,7 @@ impl fmt::Display for Refusal {
             Self::BadTime => f.write_str("a time is from 1970 on, to the microsecond"),
             Self::BadAccountType => f.write_str("an account type is asset, liability, equity, income or expense"),
             Self::BadContactKind => f.write_str("a contact is a customer, a supplier, both, or an employee"),
+            Self::BadItemKind => f.write_str("an item kind is stock, non_stock or service"),
         }
     }
 }

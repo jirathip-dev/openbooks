@@ -3,7 +3,8 @@ use openbooks::{Contact, Openbooks, Operation};
 use openbooks_core::{ContactKind, OrgId};
 use serde_json::{Value, json};
 
-use super::{Res, Seen};
+use super::Seen;
+use crate::Res;
 
 fn contact(code: &str, host_ref: &Value, bank_account: &Value) -> Value {
     json!({"code": code, "name": "Ann Co", "kind": "customer", "address": null, "email": null, "phone": null,

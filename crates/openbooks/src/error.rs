@@ -24,6 +24,8 @@ pub enum Error {
     NoSuchTerms(String),
     NoSuchContact(String),
     EmployeeHoldsOnlyReach,
+    NoSuchUnit(String),
+    ItemPosted(String),
     KeyReused,
     NoSuchTool(String),
     HookRefused(String),
@@ -58,6 +60,8 @@ impl fmt::Display for Error {
             Self::EmployeeHoldsOnlyReach => f.write_str(
                 "an employee holds a name and how to reach them: no terms, currency, withholding, tax identity or bank account",
             ),
+            Self::NoSuchUnit(code) => write!(f, "the company has no unit {code}"),
+            Self::ItemPosted(code) => write!(f, "item {code} is on posted lines: its kind and unit stay"),
             Self::KeyReused => f.write_str("this idempotency key was sent with another request"),
             Self::NoSuchTool(name) => write!(f, "{name} is no tool offered here"),
             Self::HookRefused(why) => write!(f, "the host refused the change: {why}"),
