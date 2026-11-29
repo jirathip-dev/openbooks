@@ -10,6 +10,9 @@ use openbooks_core::{AccountType, Currency, Date, Email, OrgId, Origin, ProjectI
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
+#[path = "members/walk.rs"]
+mod walk;
+
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn email(text: &str) -> Res<Email> {
@@ -77,7 +80,16 @@ async fn each_operation_is_declared_with_its_word_and_each_role_gets_what_its_wo
     let words = [
         [read, Word::Own, Word::Own, Word::Own, approve].as_slice(),
         &chart,
-        &[read, approve, read],
+        &[
+            read,
+            approve,
+            read,
+            Word::Draft,
+            Word::Draft,
+            Word::Draft,
+            approve,
+            read,
+        ],
     ]
     .concat();
     assert_eq!(BOOKS.operations.iter().map(Operation::word).collect::<Vec<_>>(), words);
@@ -374,7 +386,7 @@ async fn dimensions(books: &Openbooks<TestHost>, org: OrgId, op: &Operation) -> 
                 Some(json!({"code": "NET", "name": "Net", "days": 30, "active": true})),
             )
         }
-        other => return Err(format!("{other} is a declared write this walk does not call").into()),
+        _ => return walk::contacts(books, org, op).await,
     };
     Ok((record.to_owned(), before, after))
 }
@@ -405,7 +417,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
         (Some(&json!("Acme")), Some(&json!("XTS")))
     );
     let writes: Vec<&Operation> = BOOKS.operations.iter().filter(|op| !op.is_read()).collect();
-    assert_eq!(writes.len(), 12);
+    assert_eq!(writes.len(), 15);
     for op in writes {
         let seen = log(&books, org, Filter::default()).await?.len();
         let (record, before, after) = call(&books, org, op).await?;
@@ -436,7 +448,7 @@ async fn every_declared_write_leaves_exactly_one_audit_row_with_the_record_befor
     let joined = rows.last().ok_or("no row")?;
     assert_eq!(
         (rows.len(), joined.action.as_str(), joined.user.get()),
-        (15, "member.join", 5)
+        (18, "member.join", 5)
     );
     let tied = |user| json!({"email": "joe@example.com", "user_id": user, "role": "staff", "removed": false});
     assert_eq!(

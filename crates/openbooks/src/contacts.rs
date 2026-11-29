@@ -7,40 +7,61 @@ use sqlx::PgConnection;
 
 use crate::members::{PAGE, Packs, pack_of, paged};
 use crate::openapi::{Json, map, text};
-use crate::{Ask, Error, Field, Host, Never, Openbooks, Operation, Page, Reply, Schema, Shape};
+use crate::{Ask, Error, Field, Host, Kind, Never, Openbooks, Operation, Page, Reply, Schema, Shape};
 
 pub(crate) const CONTACTS: Operation = crate::read!("contacts", Word::Read, "Lists the customers, suppliers and employees by code, a page at a time.", {
     after: Option<String> = "The cursor from the last page's next; absent for the first page.",
 } -> Page<Contact>);
 
-pub(crate) const SAVE_CONTACT: Operation = crate::closed!("contact.save", Word::Draft, "Adds a contact, or changes the one with its code; the company's pack checks a customer or supplier.", {
-    code: String = "The contact's code, unique in the company.",
-    name: String = "Its name.",
-    kind: ContactKind = "Customer, supplier, both, or employee, who holds only a name and how to reach them.",
-    address: Option<String> = "Its address.",
-    email: Option<Email> = "Its email address.",
-    phone: Option<String> = "Its phone number.",
-    terms: Option<String> = "The code of the payment terms its documents default to.",
-    currency: Option<String> = "The currency its documents default to, by code.",
-    withholding: Option<String> = "The code of the tax its settlements withhold by default.",
-    tax_id: Option<String> = "Its tax id, as plain text.",
-    branch: Option<String> = "Its branch, as plain text.",
-} -> ());
+pub(crate) const SAVE_CONTACT: Operation = Operation::declared(
+    Kind::Closed,
+    "contact.save",
+    Word::Draft,
+    "Adds a contact, or changes the one with its code; the company's pack checks a customer or supplier.",
+    contact_fields,
+    <()>::schema,
+);
 
-pub(crate) const SYNC_CONTACT: Operation = crate::closed!("contact.sync", Word::Draft, "Keeps a contact in step with the host's own record, by its reference; the company's pack checks a customer or supplier.", {
-    host_ref: String = "The host's reference for the contact.",
-    code: String = "The contact's code, unique in the company.",
-    name: String = "Its name.",
-    kind: ContactKind = "Customer, supplier, both, or employee, who holds only a name and how to reach them.",
-    address: Option<String> = "Its address.",
-    email: Option<Email> = "Its email address.",
-    phone: Option<String> = "Its phone number.",
-    terms: Option<String> = "The code of the payment terms its documents default to.",
-    currency: Option<String> = "The currency its documents default to, by code.",
-    withholding: Option<String> = "The code of the tax its settlements withhold by default.",
-    tax_id: Option<String> = "Its tax id, as plain text.",
-    branch: Option<String> = "Its branch, as plain text.",
-} -> ());
+pub(crate) const SYNC_CONTACT: Operation = Operation::declared(
+    Kind::Closed,
+    "contact.sync",
+    Word::Draft,
+    "Keeps a contact in step with the host's own record, by its reference; the company's pack checks a customer or supplier.",
+    || {
+        let host_ref = field("host_ref", "The host's reference for the contact.", String::schema());
+        [vec![host_ref], contact_fields()].concat()
+    },
+    <()>::schema,
+);
+
+fn contact_fields() -> Vec<Field> {
+    let text = Option::<String>::schema;
+    vec![
+        field("code", "The contact's code, unique in the company.", String::schema()),
+        field("name", "Its name.", String::schema()),
+        field(
+            "kind",
+            "Customer, supplier, both, or employee, who holds only a name and how to reach them.",
+            ContactKind::schema(),
+        ),
+        field("address", "Its address.", text()),
+        field("email", "Its email address.", Option::<Email>::schema()),
+        field("phone", "Its phone number.", text()),
+        field(
+            "terms",
+            "The code of the payment terms its documents default to.",
+            text(),
+        ),
+        field("currency", "The currency its documents default to, by code.", text()),
+        field(
+            "withholding",
+            "The code of the tax its settlements withhold by default.",
+            text(),
+        ),
+        field("tax_id", "Its tax id, as plain text.", text()),
+        field("branch", "Its branch, as plain text.", text()),
+    ]
+}
 
 pub(crate) const IDENTITY: Operation = crate::closed_read!("contact.identity", Word::Draft, "Shows a person a contact's tax id, branch and bank account.", {
     code: String = "The contact's code.",
@@ -120,7 +141,6 @@ fn json(c: &Contact) -> Json {
     })
 }
 
-/// Answers the `contacts` tool: a page of contacts with no tax identity or bank account.
 pub(crate) async fn serve(ask: Ask<'_>) -> Result<Reply, Error> {
     let (limit, after) = (i64::from(ask.rows()), ask.after()?);
     let rows = contacts::contacts(ask.db, ask.org, after.as_deref(), limit).await?;
