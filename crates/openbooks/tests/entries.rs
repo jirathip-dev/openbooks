@@ -1,42 +1,19 @@
 use openbooks::testing::TestHost;
-use openbooks::{Account, Error, Imported, Line, Openbooks, Posting, Rule, SignedIn, Via};
+use openbooks::{Error, Imported, Line, Openbooks, Posting, Rule, SignedIn, Via};
 use openbooks_core::BookKind::{General, Payments, Purchases, Receipts, Sales};
-use openbooks_core::{AccountType, BookKind, Date, IdempotencyKey, OrgId, Origin, Period};
+use openbooks_core::{BookKind, Date, IdempotencyKey, OrgId, Origin, Period};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar};
 
 mod common;
 
-use common::{Res, books, person, ties};
+use common::{Res, books, chart, person, ties};
 
 type Books = Openbooks<TestHost>;
 
 async fn opened(pool: &PgPool) -> Res<(Books, OrgId)> {
     let (books, org) = books(pool, "none").await?;
-    for (code, account_type, parent) in [
-        ("1000", AccountType::Asset, None),
-        ("1010", AccountType::Asset, Some("1000")),
-        ("1100", AccountType::Asset, None),
-        ("2100", AccountType::Liability, None),
-        ("3000", AccountType::Equity, None),
-        ("4000", AccountType::Income, None),
-        ("5000", AccountType::Expense, None),
-    ] {
-        let account = Account {
-            code: code.to_owned(),
-            name: format!("Account {code}"),
-            account_type,
-            parent: parent.map(str::to_owned),
-            active: true,
-            currency: None,
-        };
-        books.save_account(org, account).await?;
-    }
-    for (role, code) in [("cash", "1000"), ("receivables", "1100"), ("payables", "2100")] {
-        books
-            .give_role(org, role.to_owned(), Date::new(2026, 1, 1)?, code.to_owned())
-            .await?;
-    }
+    chart(&books, org).await?;
     books
         .save_value(org, 1, "P1".to_owned(), "Project one".to_owned(), true)
         .await?;

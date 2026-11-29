@@ -1,8 +1,8 @@
 #![allow(dead_code, reason = "each test file uses some of these")]
 
 use openbooks::testing::{TestHost, TestPack};
-use openbooks::{Area, BOOKS, Error, Filter, Openbooks, Operation, Rule, SignedIn};
-use openbooks_core::{Currency, Email, OrgId, UserId};
+use openbooks::{Account, Area, BOOKS, Error, Filter, Openbooks, Operation, Rule, SignedIn};
+use openbooks_core::{AccountType, Currency, Date, Email, OrgId, UserId};
 use serde_json::Value;
 use sqlx::{PgPool, query_as, query_scalar};
 
@@ -29,6 +29,35 @@ pub async fn books(pool: &PgPool, pack: &str) -> Res<(Openbooks<TestHost>, OrgId
         .create_company("Acme", Currency::new("XTS", 2)?, pack, None)
         .await?;
     Ok((books, org))
+}
+
+/// A small chart: cash 1000 with child 1010, receivables 1100, payables 2100, equity 3000, income 4000, expense 5000, each role given from 2026-01-01.
+pub async fn chart(books: &Openbooks<TestHost>, org: OrgId) -> Res<()> {
+    for (code, account_type, parent) in [
+        ("1000", AccountType::Asset, None),
+        ("1010", AccountType::Asset, Some("1000")),
+        ("1100", AccountType::Asset, None),
+        ("2100", AccountType::Liability, None),
+        ("3000", AccountType::Equity, None),
+        ("4000", AccountType::Income, None),
+        ("5000", AccountType::Expense, None),
+    ] {
+        let account = Account {
+            code: code.to_owned(),
+            name: format!("Account {code}"),
+            account_type,
+            parent: parent.map(str::to_owned),
+            active: true,
+            currency: None,
+        };
+        books.save_account(org, account).await?;
+    }
+    for (role, code) in [("cash", "1000"), ("receivables", "1100"), ("payables", "2100")] {
+        books
+            .give_role(org, role.to_owned(), Date::new(2026, 1, 1)?, code.to_owned())
+            .await?;
+    }
+    Ok(())
 }
 
 /// Every audit row's action, in the order they were written.
