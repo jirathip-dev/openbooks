@@ -41,16 +41,8 @@
       "id": "self-host",
       "parts": [
         { "part": "heading", "level": 2, "spans": [{ "text": "Self-host" }] },
-        { "part": "para", "spans": [{ "text": "openbooks is one server over a Postgres database." }] },
-        {
-          "part": "list",
-          "ordered": true,
-          "items": [
-            [{ "text": "Get the server: a build for Linux, macOS or Windows from the " }, { "text": "releases", "link": "https://github.com/jirathip-dev/openbooks/releases" }, { "text": ", or " }, { "text": "cargo install openbooks-server", "code": true }, { "text": "." }],
-            [{ "text": "Point it at your database in " }, { "text": "DATABASE_URL", "code": true }, { "text": "." }],
-            [{ "text": "Run " }, { "text": "openbooks-server", "code": true }, { "text": "." }]
-          ]
-        }
+        { "part": "para", "spans": [{ "text": "openbooks will be one server over a Postgres database. That server is not ready yet: there is nothing to self-host today." }] },
+        { "part": "para", "spans": [{ "text": "Watch the " }, { "text": "releases", "link": "https://github.com/jirathip-dev/openbooks/releases" }, { "text": " for the first build you can run." }] }
       ]
     }
   ]
