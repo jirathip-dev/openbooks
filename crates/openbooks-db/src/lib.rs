@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod books;
 pub mod chart;
+pub mod contacts;
 pub mod entries;
 pub mod events;
 pub mod items;

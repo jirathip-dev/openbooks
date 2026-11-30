@@ -1,5 +1,6 @@
 mod access;
 mod chart;
+mod contact;
 mod ids;
 mod money;
 mod period;
@@ -10,6 +11,7 @@ mod tax;
 
 pub use access::*;
 pub use chart::*;
+pub use contact::*;
 pub use ids::*;
 pub use money::*;
 pub use period::*;
