@@ -32,7 +32,7 @@ dir = ".gatekeeper/gates"
 glob = "*.toml"
 
 [comments]
-policy = "off"
+policy = "strict"
 
 [[layer]]
 name = "core"

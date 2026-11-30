@@ -1,4 +1,4 @@
-- don't write a comment beyond `// SAFETY:` over unsafe, `// TODO(#N)` and one `///` line on a public item (enforced by: gatekeeper core/arch, `[comments] policy = "off"`)
+- don't write a comment beyond `// SAFETY:` over unsafe, `// TODO(#N)` and one `///` line on a public item (enforced by: gatekeeper core/arch, `[comments] policy = "strict"`)
 - don't run CI on a self-hosted runner, use `pull_request_target` or pass `secrets: inherit` (enforced by: gatekeeper core/arch bans on .github)
 - don't add a delete: a wrong entry is reversed by a new one, never removed (enforced by: gatekeeper core/arch `delete` ban)
 - don't name a country outside `packs/` (enforced by: gatekeeper core/arch country-word bans)
