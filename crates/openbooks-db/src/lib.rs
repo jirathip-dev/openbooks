@@ -5,6 +5,7 @@ pub mod contacts;
 pub mod documents;
 pub mod entries;
 pub mod events;
+pub mod files;
 pub mod items;
 pub mod members;
 pub mod org;

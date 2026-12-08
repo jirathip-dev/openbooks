@@ -1,0 +1,412 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "openbooks books",
+    "version": "1",
+    "description": "The operations mounted under books."
+  },
+  "paths": {
+    "/books/{org}/files": {
+      "get": {
+        "operationId": "files",
+        "description": "Lists the files kept on a record by name, tag, size and check, a page at a time.",
+        "x-openbooks-word": "read",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "holder",
+            "in": "query",
+            "required": true,
+            "description": "The record the files are kept on.",
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "key"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "document",
+                    "entry",
+                    "contact",
+                    "pack"
+                  ],
+                  "description": "What the file is kept on: a document, an entry, a contact or a record of the company's pack."
+                },
+                "key": {
+                  "type": "string",
+                  "description": "The document's id, the entry's number, the contact's code or the pack's own key for its record."
+                }
+              }
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor from the last page's next; absent for the first page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-openbooks-page": true,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "name",
+                          "tag",
+                          "size",
+                          "check"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1,
+                            "description": "The file's id."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The file's name, as it was attached."
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": [
+                              "quotation",
+                              "order",
+                              "bill",
+                              "tax_invoice",
+                              "receipt",
+                              "bank_slip",
+                              "withholding_certificate",
+                              "filed_return",
+                              "personal_paper",
+                              "other"
+                            ],
+                            "description": "What the person attaching it said it is."
+                          },
+                          "size": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0,
+                            "description": "Its size in bytes."
+                          },
+                          "check": {
+                            "type": "string",
+                            "enum": [
+                              "unread",
+                              "matches",
+                              "differs"
+                            ],
+                            "description": "How it compares with its record."
+                          }
+                        }
+                      },
+                      "description": "This page's items, in order."
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "The cursor to pass as after for the next page; absent on the last."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/file.add": {
+      "post": {
+        "operationId": "file.add",
+        "description": "Keeps a file on a record by hand, with the tag the person attaching it chose.",
+        "x-openbooks-word": "draft",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "The caller's key for this create: the same key and body get the first answer, another body a 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "holder",
+                  "name",
+                  "tag",
+                  "content"
+                ],
+                "properties": {
+                  "holder": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "key"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "document",
+                          "entry",
+                          "contact",
+                          "pack"
+                        ],
+                        "description": "What the file is kept on: a document, an entry, a contact or a record of the company's pack."
+                      },
+                      "key": {
+                        "type": "string",
+                        "description": "The document's id, the entry's number, the contact's code or the pack's own key for its record."
+                      }
+                    },
+                    "description": "The record to keep it on."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The file's name."
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": [
+                      "quotation",
+                      "order",
+                      "bill",
+                      "tax_invoice",
+                      "receipt",
+                      "bank_slip",
+                      "withholding_certificate",
+                      "filed_return",
+                      "personal_paper",
+                      "other"
+                    ],
+                    "description": "What it is: a business paper, or a filed return, a personal paper or other, which are never read."
+                  },
+                  "content": {
+                    "type": "string",
+                    "format": "byte",
+                    "description": "The file's bytes."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key was sent with another body."
+          }
+        }
+      }
+    },
+    "/books/{org}/file.fetch": {
+      "get": {
+        "operationId": "file.fetch",
+        "description": "Hands a person a file's bytes by hand.",
+        "x-openbooks-word": "read",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "description": "The file's id.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "tag",
+                    "content"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The file's name, as it was attached."
+                    },
+                    "tag": {
+                      "type": "string",
+                      "enum": [
+                        "quotation",
+                        "order",
+                        "bill",
+                        "tax_invoice",
+                        "receipt",
+                        "bank_slip",
+                        "withholding_certificate",
+                        "filed_return",
+                        "personal_paper",
+                        "other"
+                      ],
+                      "description": "What the person attaching it said it is."
+                    },
+                    "content": {
+                      "type": "string",
+                      "format": "byte",
+                      "x-openbooks-tier": "never",
+                      "description": "The file's bytes, for a person only."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/file.tag": {
+      "post": {
+        "operationId": "file.tag",
+        "description": "Gives a file another tag from the fixed list, by hand.",
+        "x-openbooks-word": "draft",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "tag"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "The file's id."
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": [
+                      "quotation",
+                      "order",
+                      "bill",
+                      "tax_invoice",
+                      "receipt",
+                      "bank_slip",
+                      "withholding_certificate",
+                      "filed_return",
+                      "personal_paper",
+                      "other"
+                    ],
+                    "description": "Its new tag."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    }
+  }
+}
