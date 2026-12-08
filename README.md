@@ -37,9 +37,9 @@ Open double-entry accounting: books, AR/AP, projects, MCP-ready.
 `just check` runs `./.gatekeeper/run check` (packs core, rust and ts; every gate on but the line cap) and then
 `cargo test --workspace`; `just gen` refreshes the lockfiles. The layers and bans live in `.drover/arch.toml`: no
 self-hosted runner, no delete, no country word outside `packs/`, no feature switch, no crate over a pack. The theme
-test runs Blocks' scheme and style gates over `web/theme`. CI is `.github/workflows/ci.yml`: the gates, and the
-tests beside a Postgres service, on GitHub-hosted runners with read-only permissions; a fork's pull request gets no
-secret.
+test runs Blocks' scheme and style gates over `web/theme`. CI is the fleet's local check: the gates and the tests.
+The hero page is published from `main` by the `pages` job in `.gitlab-ci.yml`, which fails on any Blocks render probe
+finding at 390 and 1440.
 
 ## Releases
 

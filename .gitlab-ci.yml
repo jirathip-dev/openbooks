@@ -1,0 +1,43 @@
+pages:
+  image: node:24-bookworm
+  timeout: 30m
+  interruptible: true
+  resource_group: pages
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  variables:
+    RUSTUP_HOME: $CI_PROJECT_DIR/.rustup
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+  cache:
+    key: pages-cargo
+    paths:
+      - .rustup/
+      - .cargo-home/registry/
+      - .cargo-home/git/db/
+      - target/
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends jq
+    - curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - cargo run -q --locked -p openbooks-server --example site -- _site
+    - BLOCKS_TOML="$(cargo metadata -q --locked --format-version 1 | jq -r '.packages[] | select(.name == "blocks") | .manifest_path')"
+    - BLOCKS="${BLOCKS_TOML%/crates/blocks/Cargo.toml}"
+    - npm --prefix "$BLOCKS/web" ci --no-audit --no-fund
+    - npx --prefix "$BLOCKS/web" playwright install --with-deps webkit
+    - |
+      cat > plan.json <<EOF
+      {"out": "$CI_PROJECT_DIR/shots", "runs": [
+        {"name": "390/hero", "screen": "$CI_PROJECT_DIR/crates/openbooks-server/site/hero.json", "size": "390x844", "css": [], "scripts": [], "kinds": [], "steps": [], "probes": true},
+        {"name": "1440/hero", "screen": "$CI_PROJECT_DIR/crates/openbooks-server/site/hero.json", "size": "1440x900", "css": [], "scripts": [], "kinds": [], "steps": [], "probes": true}
+      ]}
+      EOF
+    - node --no-warnings "$BLOCKS/web/shot/cli.ts" --plan plan.json
+    - cat shots/seen.json
+    - jq -e 'length == 0' shots/seen.json
+    - mv _site public
+  artifacts:
+    when: always
+    name: hero-webkit-390-1440
+    paths:
+      - shots/
+      - public/
