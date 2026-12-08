@@ -15,3 +15,4 @@
 - don't number a new migration but by its issue, `migrations/<issue>_<name>.sql` with that `schema_version` (enforced by: test crates/openbooks-db/tests/schema.rs fails two files with one number)
 - don't stress the shared host from a lane: no `yes`, `stress` or busy loops, no N parallel copies (enforced by: hook HOST_STRESS)
 - don't draw UI outside Blocks: design with what Blocks has; only a real Blocks bug is a blocks issue (enforced by: gatekeeper core/arch web bans)
+- don't add a type to crates/openbooks-core/src/ids.rs: a core type goes in the file of its concept, or a new one (enforced by: arch-check `frozen`)

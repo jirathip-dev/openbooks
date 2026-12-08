@@ -1,4 +1,8 @@
-frozen = ["crates/openbooks-core/src/refusal.rs", "crates/openbooks/src/error.rs"]
+frozen = [
+    "crates/openbooks-core/src/refusal.rs",
+    "crates/openbooks/src/error.rs",
+    "crates/openbooks-core/src/ids.rs",
+]
 shared = [
     "Cargo.toml", ".drover/arch.toml", ".drover/rules.md", "README.md", "crates/openbooks-db/src/members.rs",
     "crates/openbooks/src/api.rs", "crates/openbooks/src/openapi.rs", "crates/*/tests/**",
