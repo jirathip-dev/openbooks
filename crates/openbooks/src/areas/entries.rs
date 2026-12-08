@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use openbooks_core::{BookKind, Currency, Date, IdempotencyKey, OrgId, Origin, Period, Refusal, Word};
 use openbooks_db::entries::{self, Source};
 pub use openbooks_db::entries::{Entry, Line, PostedEntry, Posting};
-use openbooks_db::{books, chart, org};
+use openbooks_db::{books, chart, org, periods};
 use sqlx::PgConnection;
 
 use crate::kernel::{PAGE, paged};
@@ -68,7 +68,7 @@ const REVERSE: Operation = crate::closed!("entry.reverse", Word::Approve, "Rever
     date: Date = "The day the reversal is dated.",
 } -> String);
 
-/// A posting that keeps the books' rules: it balances in base currency, it is in one book, cash and control accounts appear only in the books they belong to, and each line carries the dimensions its account requires.
+/// A posting that keeps the books' rules: its month is not locked, it balances in base currency, it is in one book, cash and control accounts appear only in the books they belong to, and each line carries the dimensions its account requires.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedPosting(Posting);
 
@@ -78,6 +78,9 @@ impl CheckedPosting {
     }
 
     async fn check(db: &mut PgConnection, org: OrgId, posting: Posting) -> Result<Self, Error> {
+        if periods::locked(db, org, posting.date).await? {
+            return Err(Rule::PERIOD_LOCKED.broken_by(posting.date.month()));
+        }
         balanced(db, org, &posting).await?;
         for line in &posting.lines {
             fits(db, org, line).await?;

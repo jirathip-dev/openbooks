@@ -1,0 +1,202 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "openbooks books",
+    "version": "1",
+    "description": "The operations mounted under books."
+  },
+  "paths": {
+    "/books/{org}/periods": {
+      "get": {
+        "operationId": "periods",
+        "description": "Lists the months ever locked, by month, with whether each is locked now, the last reason and how often it was reopened, a page at a time.",
+        "x-openbooks-word": "read",
+        "x-openbooks-tool": true,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor from the last page's next; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-openbooks-page": true,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "month",
+                          "locked",
+                          "reason",
+                          "reopened"
+                        ],
+                        "properties": {
+                          "month": {
+                            "type": "string",
+                            "format": "month",
+                            "description": "The month, written YYYY-MM."
+                          },
+                          "locked": {
+                            "type": "boolean",
+                            "description": "Whether postings dated in it are refused."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "The reason given when it was last locked or reopened."
+                          },
+                          "reopened": {
+                            "type": "integer",
+                            "format": "int32",
+                            "minimum": 0,
+                            "description": "How often it was reopened."
+                          }
+                        }
+                      },
+                      "description": "This page's items, in order."
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "The cursor to pass as after for the next page; absent on the last."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/period.lock": {
+      "post": {
+        "operationId": "period.lock",
+        "description": "Locks a month for a reason: every posting, void, settlement and import dated in it is refused until it is reopened.",
+        "x-openbooks-word": "approve",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "month",
+                  "reason"
+                ],
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "format": "month",
+                    "description": "The month, written YYYY-MM."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why it is locked."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    },
+    "/books/{org}/period.reopen": {
+      "post": {
+        "operationId": "period.reopen",
+        "description": "Reopens a locked month for a reason, counting the reopening.",
+        "x-openbooks-word": "own",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "month",
+                  "reason"
+                ],
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "format": "month",
+                    "description": "The month, written YYYY-MM."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why it is reopened."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    }
+  }
+}

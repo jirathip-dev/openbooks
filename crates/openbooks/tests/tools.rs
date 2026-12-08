@@ -34,7 +34,7 @@ fn person(user: i64, address: &str) -> Res<SignedIn> {
     Ok(SignedIn::person(UserId::new(user)?, Email::new(address)?))
 }
 
-const READS: [&str; 13] = [
+const READS: [&str; 14] = [
     "books",
     "series",
     "accounts",
@@ -48,6 +48,7 @@ const READS: [&str; 13] = [
     "units",
     "items",
     "members",
+    "periods",
 ];
 
 fn reads_and(more: &[&'static str]) -> Vec<&'static str> {
@@ -100,7 +101,7 @@ fn company_wide_reports_start_off_and_a_switch_turns_one_on_or_a_tool_off() -> R
     let tools = tools.switch("report", true)?.switch("members", false)?;
     assert_eq!(
         names(&tools, Role::Viewer, &viewer),
-        [&READS[..12], &["report"]].concat()
+        [&READS[..12], &["periods", "report"]].concat()
     );
     assert!(matches!(tools.switch("nothing", true), Err(Error::NoSuchTool(_))));
     Ok(())
