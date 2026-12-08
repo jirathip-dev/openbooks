@@ -1,0 +1,199 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "openbooks books",
+    "version": "1",
+    "description": "The operations mounted under books."
+  },
+  "paths": {
+    "/books/{org}/years": {
+      "get": {
+        "operationId": "years",
+        "description": "Lists the years ever closed, by year, with whether each is closed now, the reason it was last reopened for and how often it was reopened, a page at a time.",
+        "x-openbooks-word": "read",
+        "x-openbooks-tool": true,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor from the last page's next; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-openbooks-page": true,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "year",
+                          "closed",
+                          "reopened"
+                        ],
+                        "properties": {
+                          "year": {
+                            "type": "integer",
+                            "format": "int32",
+                            "minimum": 0,
+                            "description": "The year, January to December."
+                          },
+                          "closed": {
+                            "type": "boolean",
+                            "description": "Whether it is closed."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "The reason it was last reopened for; absent if it never was."
+                          },
+                          "reopened": {
+                            "type": "integer",
+                            "format": "int32",
+                            "minimum": 0,
+                            "description": "How often it was reopened."
+                          }
+                        }
+                      },
+                      "description": "This page's items, in order."
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "The cursor to pass as after for the next page; absent on the last."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{org}/year.close": {
+      "post": {
+        "operationId": "year.close",
+        "description": "Closes a year once the year before it is closed: locks each of its months still open and posts one entry in the general book, dated its last day, that takes each income and expense account's balance to retained earnings.",
+        "x-openbooks-word": "approve",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "year"
+                ],
+                "properties": {
+                  "year": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0,
+                    "description": "The year, January to December."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    },
+    "/books/{org}/year.reopen": {
+      "post": {
+        "operationId": "year.reopen",
+        "description": "Reopens a closed year while the year after it is open, for a reason: reverses its closing entry and counts the reopening; its months stay locked until each is reopened.",
+        "x-openbooks-word": "own",
+        "x-openbooks-tool": false,
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "The company the operation is on.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What to write.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "year",
+                  "reason"
+                ],
+                "properties": {
+                  "year": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0,
+                    "description": "The year, January to December."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why it is reopened."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, with nothing to answer."
+          }
+        }
+      }
+    }
+  }
+}

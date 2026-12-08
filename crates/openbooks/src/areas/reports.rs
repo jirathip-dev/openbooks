@@ -11,7 +11,7 @@ use crate::{Area, Ask, Error, Host, Openbooks, Operation, Page, Reply, Rule, Wor
 
 pub(super) const AREA: Area = Area::of(&[TRIAL_BALANCE, LEDGER]).serve(serve);
 
-const TRIAL_BALANCE: Operation = crate::read!("trial_balance", Word::Reports, "The trial balance in base currency: each account's opening, debits, credits and closing for a period, or its balance as at a day.", {
+const TRIAL_BALANCE: Operation = crate::read!("trial_balance", Word::Reports, "The trial balance in base currency: each account's opening, debits, credits and closing for a period, or its balance as at a day; a year's closing entry dated on the period's last day is left out, so the year's profit and loss shows.", {
     from: Option<Date> = "The period's first day; absent, the balance as at `to`, with nothing opening.",
     to: Option<Date> = "The period's last day; absent, every posted entry.",
 } -> TrialBalance);

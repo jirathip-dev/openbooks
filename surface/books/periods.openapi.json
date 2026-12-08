@@ -149,7 +149,7 @@
     "/books/{org}/period.reopen": {
       "post": {
         "operationId": "period.reopen",
-        "description": "Reopens a locked month for a reason, counting the reopening.",
+        "description": "Reopens a locked month of a year not closed for a reason, counting the reopening.",
         "x-openbooks-word": "own",
         "x-openbooks-tool": false,
         "parameters": [

@@ -1,6 +1,6 @@
 use openbooks_core::{Date, Month, OrgId, Word};
-use openbooks_db::periods;
 pub use openbooks_db::periods::MonthLock;
+use openbooks_db::{periods, years};
 
 use crate::kernel::{PAGE, paged};
 use crate::openapi::{Json, map, text};
@@ -24,7 +24,7 @@ const LOCK: Operation = crate::closed!("period.lock", Word::Approve, "Locks a mo
     reason: String = "Why it is locked.",
 } -> ());
 
-const REOPEN: Operation = crate::closed!("period.reopen", Word::Own, "Reopens a locked month for a reason, counting the reopening.", {
+const REOPEN: Operation = crate::closed!("period.reopen", Word::Own, "Reopens a locked month of a year not closed for a reason, counting the reopening.", {
     month: Month = "The month, written YYYY-MM.",
     reason: String = "Why it is reopened.",
 } -> ());
@@ -85,7 +85,7 @@ impl<H: Host + 'static> Openbooks<H> {
         .await
     }
 
-    /// Reopens the locked month for the reason and counts it; a month not locked is refused.
+    /// Reopens the locked month for the reason and counts it; a month not locked, or in a closed year, is refused.
     pub async fn reopen_month(&self, org: OrgId, month: Month, reason: String) -> Result<(), Error> {
         let day = first_day(month)?;
         if reason.trim().is_empty() {
@@ -94,6 +94,9 @@ impl<H: Host + 'static> Openbooks<H> {
         let detail = format!("{month} {reason}");
         self.write(org, REOPEN, periods::period_record(month), detail, None, move |db| {
             Box::pin(async move {
+                if years::closed(db, org, day).await? {
+                    return Err(Rule::YEAR_CLOSED.broken_by(month.year()));
+                }
                 if !periods::locked(db, org, day).await? {
                     return Err(Rule::PERIOD_OPEN.broken_by(month));
                 }

@@ -1,4 +1,4 @@
-use openbooks_core::{BookKind, Date, Field, OrgId, Origin, Period, Scalar, Schema, Shape};
+use openbooks_core::{BookKind, Date, Field, OrgId, Origin, Period, Refusal, Scalar, Schema, Shape};
 use sqlx::{PgConnection, query, query_as, query_scalar};
 
 use crate::audit::Record;
@@ -158,6 +158,14 @@ pub async fn entries(
     rows.into_iter().map(entry).collect()
 }
 
+pub(crate) fn line_value(slot: u8) -> String {
+    format!(
+        "(SELECT v.code FROM ledger.line_dimension d JOIN ledger.dimension k ON k.org_id = d.org_id AND k.kind_id = d.kind_id \
+         JOIN ledger.dimension_value v ON v.org_id = d.org_id AND v.value_id = d.value_id \
+         WHERE d.org_id = l.org_id AND d.entry_id = l.entry_id AND d.line_no = l.line_no AND k.slot = {slot})"
+    )
+}
+
 type LineRow = (
     String,
     Option<String>,
@@ -171,22 +179,15 @@ type LineRow = (
 
 /// The lines of the entry with the number, in order.
 pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Vec<Line>, sqlx::Error> {
-    let value = |slot: u8| {
-        format!(
-            "(SELECT v.code FROM ledger.line_dimension d JOIN ledger.dimension k ON k.org_id = d.org_id AND k.kind_id = d.kind_id \
-             JOIN ledger.dimension_value v ON v.org_id = d.org_id AND v.value_id = d.value_id \
-             WHERE d.org_id = l.org_id AND d.entry_id = l.entry_id AND d.line_no = l.line_no AND k.slot = {slot})"
-        )
-    };
     let sql = format!(
         "SELECT a.code, c.code, l.currency, l.amount_minor, l.base_minor, {}, {}, {} FROM ledger.line l \
          JOIN ledger.account a ON a.org_id = l.org_id AND a.account_id = l.account_id \
          LEFT JOIN ledger.contact c ON c.org_id = l.org_id AND c.contact_id = l.contact_id \
          JOIN ledger.entry e ON e.org_id = l.org_id AND e.entry_id = l.entry_id \
          WHERE l.org_id = $1 AND e.number = $2 ORDER BY l.line_no",
-        value(1),
-        value(2),
-        value(3)
+        line_value(1),
+        line_value(2),
+        line_value(3)
     );
     let rows: Vec<LineRow> = query_as(&sql).bind(org.get()).bind(number).fetch_all(db).await?;
     let lines = rows
@@ -200,6 +201,15 @@ pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Ve
             dimensions: [one, two, three],
         });
     Ok(lines.collect())
+}
+
+/// The lines with each amount and base value turned to its negative, as a reversal posts them.
+pub fn negated(mut lines: Vec<Line>) -> Result<Vec<Line>, Refusal> {
+    for line in &mut lines {
+        line.amount = line.amount.checked_neg().ok_or(Refusal::OVERFLOW)?;
+        line.base = line.base.checked_neg().ok_or(Refusal::OVERFLOW)?;
+    }
+    Ok(lines)
 }
 
 /// Whether an entry from the origin is in the books.
@@ -229,12 +239,13 @@ pub async fn imported_as(
     .await
 }
 
-/// Where a posted entry comes from: the host's or pack's origin, the content an import is hashed by, and the entry it reverses.
+/// Where a posted entry comes from: the host's or pack's origin, the content an import is hashed by, the entry it reverses, and the year it closes or reopens.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Source<'a> {
     pub origin: Option<&'a Origin>,
     pub content: Option<&'a str>,
     pub reverses: Option<&'a str>,
+    pub closes: Option<i16>,
 }
 
 /// Posts the entry under a number a series gave already; the balance and the required dimensions are checked again as the transaction commits.
@@ -246,9 +257,9 @@ pub async fn post(
     from: Source<'_>,
 ) -> Result<(), sqlx::Error> {
     let entry: i64 = query_scalar(
-        "INSERT INTO ledger.entry (org_id, book, entry_date, memo, number, origin, hash, reverses) \
+        "INSERT INTO ledger.entry (org_id, book, entry_date, memo, number, origin, hash, reverses, closes) \
          VALUES ($1, $2, $3::date, $4, $5, $6, encode(sha256(convert_to($7, 'UTF8')), 'hex'), \
-         (SELECT entry_id FROM ledger.entry WHERE org_id = $1 AND number = $8)) RETURNING entry_id",
+         (SELECT entry_id FROM ledger.entry WHERE org_id = $1 AND number = $8), $9) RETURNING entry_id",
     )
     .bind(org.get())
     .bind(posting.book.as_str())
@@ -258,6 +269,7 @@ pub async fn post(
     .bind(from.origin.map(Origin::as_str))
     .bind(from.content)
     .bind(from.reverses)
+    .bind(from.closes)
     .fetch_one(&mut *db)
     .await?;
     for (n, line) in (1_i32..).zip(&posting.lines) {

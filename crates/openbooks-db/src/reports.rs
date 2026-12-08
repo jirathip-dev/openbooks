@@ -34,7 +34,7 @@ pub struct Totals {
 
 type BalanceRow = (String, String, String, i64, i64, i64, i64);
 
-/// Each account with a posted line dated by the period's end, by code, with its opening, movement and closing in base currency.
+/// Each account with a posted line dated by the period's end, by code, with its opening, movement and closing in base currency; a year's closing entry dated on the period's last day is left out.
 pub async fn balances(db: &mut PgConnection, org: OrgId, period: Period) -> Result<Vec<Balance>, sqlx::Error> {
     let (from, to) = bounds(period);
     let rows: Vec<BalanceRow> = query_as(
@@ -46,6 +46,7 @@ pub async fn balances(db: &mut PgConnection, org: OrgId, period: Period) -> Resu
          FROM ledger.line l JOIN ledger.entry e ON e.org_id = l.org_id AND e.entry_id = l.entry_id \
          JOIN ledger.account a ON a.org_id = l.org_id AND a.account_id = l.account_id \
          WHERE l.org_id = $1 AND e.posted_at IS NOT NULL AND ($3::date IS NULL OR e.entry_date <= $3::date) \
+         AND (e.closes IS NULL OR e.entry_date IS DISTINCT FROM $3::date) \
          GROUP BY a.code, a.name, a.type ORDER BY a.code",
     )
     .bind(org.get())

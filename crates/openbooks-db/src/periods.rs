@@ -82,6 +82,21 @@ pub async fn lock(db: &mut PgConnection, org: OrgId, month: Month, reason: &str)
     .map(drop)
 }
 
+/// Locks every month of the year not locked yet for the reason, keeping the reason of those locked already.
+pub async fn lock_year(db: &mut PgConnection, org: OrgId, year: i16, reason: &str) -> Result<(), sqlx::Error> {
+    query(
+        "INSERT INTO ledger.period (org_id, month, locked, reason) \
+         SELECT $1, make_date($2, m, 1), true, $3 FROM generate_series(1, 12) m \
+         ON CONFLICT (org_id, month) DO UPDATE SET locked = true, reason = excluded.reason WHERE NOT ledger.period.locked",
+    )
+    .bind(org.get())
+    .bind(i32::from(year))
+    .bind(reason)
+    .execute(db)
+    .await
+    .map(drop)
+}
+
 /// Reopens the locked month for the reason, counting the reopening.
 pub async fn reopen(db: &mut PgConnection, org: OrgId, month: Month, reason: &str) -> Result<(), sqlx::Error> {
     query(

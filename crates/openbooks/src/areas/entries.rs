@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use openbooks_core::{BookKind, Currency, Date, IdempotencyKey, OrgId, Origin, Period, Refusal, Word};
 use openbooks_db::entries::{self, Source};
 pub use openbooks_db::entries::{Entry, Line, PostedEntry, Posting};
-use openbooks_db::{books, chart, contacts, org, periods};
+use openbooks_db::{books, chart, contacts, org, periods, years};
 use sqlx::PgConnection;
 
 use crate::kernel::{PAGE, paged};
@@ -68,7 +68,7 @@ const REVERSE: Operation = crate::closed!("entry.reverse", Word::Approve, "Rever
     date: Date = "The day the reversal is dated.",
 } -> String);
 
-/// A posting that keeps the books' rules: its month is not locked, it balances in base currency, it is in one book, cash and control accounts appear only in the books they belong to, and each line carries the dimensions its account requires.
+/// A posting that keeps the books' rules: its year is not closed and its month is not locked, it balances in base currency, it is in one book, cash and control accounts appear only in the books they belong to, and each line carries the dimensions its account requires.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedPosting(Posting);
 
@@ -78,6 +78,9 @@ impl CheckedPosting {
     }
 
     pub(crate) async fn check(db: &mut PgConnection, org: OrgId, posting: Posting) -> Result<Self, Error> {
+        if years::closed(db, org, posting.date).await? {
+            return Err(Rule::YEAR_CLOSED.broken_by(posting.date.month().year()));
+        }
         if periods::locked(db, org, posting.date).await? {
             return Err(Rule::PERIOD_LOCKED.broken_by(posting.date.month()));
         }
@@ -95,11 +98,10 @@ impl CheckedPosting {
         if found.reversed_by.is_some() {
             return Err(Rule::REVERSED.broken_by(number));
         }
-        let mut lines = entries::lines(db, org, number).await?;
-        for line in &mut lines {
-            line.amount = line.amount.checked_neg().ok_or(Refusal::OVERFLOW)?;
-            line.base = line.base.checked_neg().ok_or(Refusal::OVERFLOW)?;
+        if years::closes(db, org, number).await? {
+            return Err(Rule::CLOSING_ENTRY.broken_by(number));
         }
+        let lines = entries::negated(entries::lines(db, org, number).await?)?;
         let posting = Posting {
             book: found.book,
             date: on,
@@ -280,6 +282,7 @@ impl<H: Host + 'static> Openbooks<H> {
                         origin: Some(&imported.origin),
                         content: Some(&content),
                         reverses: None,
+                        closes: None,
                     };
                     Ok(entries::post(db, org, checked.posting(), &imported.number, from).await?)
                 })

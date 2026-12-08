@@ -9,7 +9,7 @@
     "/books/{org}/trial_balance": {
       "get": {
         "operationId": "trial_balance",
-        "description": "The trial balance in base currency: each account's opening, debits, credits and closing for a period, or its balance as at a day.",
+        "description": "The trial balance in base currency: each account's opening, debits, credits and closing for a period, or its balance as at a day; a year's closing entry dated on the period's last day is left out, so the year's profit and loss shows.",
         "x-openbooks-word": "reports",
         "x-openbooks-tool": true,
         "parameters": [
