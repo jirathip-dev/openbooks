@@ -1,20 +1,18 @@
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use blocks::site::{self, Head, Look, Site};
 use blocks::theme::PerMode;
 use blocks::{Built, guard};
 
-const HERO: &str = include_str!("../site/hero.json");
-const LIGHT: &str = include_str!("../../../web/theme/light.json");
-const DARK: &str = include_str!("../../../web/theme/dark.json");
-const STYLE: &str = include_str!("../../../web/theme/style.json");
+const HERO: &str = include_str!("../../site/hero.json");
+const LIGHT: &str = include_str!("../../../../web/theme/light.json");
+const DARK: &str = include_str!("../../../../web/theme/dark.json");
+const STYLE: &str = include_str!("../../../../web/theme/style.json");
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let out = std::env::args()
-        .nth(1)
-        .map_or_else(|| PathBuf::from("target/site"), PathBuf::from);
+/// Writes the hero page and its stylesheet into `out`.
+pub fn write(out: &Path) -> Result<(), Box<dyn Error>> {
     let screen = Built::new(serde_json::from_str(HERO)?);
     let seen = guard::lint(&screen, &[]);
     if !seen.is_empty() {
@@ -43,7 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             live: None,
         },
     );
-    fs::create_dir_all(&out)?;
+    fs::create_dir_all(out)?;
     fs::write(out.join("index.html"), page + "\n")?;
     fs::write(out.join("blocks.css"), blocks::web::CSS)?;
     Ok(())

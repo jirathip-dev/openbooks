@@ -1,18 +1,14 @@
 use std::error::Error;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+
+#[path = "../examples/site/page.rs"]
+mod site;
 
 #[test]
 fn the_site_example_writes_the_hero_page_with_no_script() -> Result<(), Box<dyn Error>> {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("site");
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-q", "--locked", "--example", "site", "--manifest-path"])
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-        .arg("--")
-        .arg(&out)
-        .status()?;
-    assert!(status.success(), "{status}");
+    site::write(&out)?;
     let html = fs::read_to_string(out.join("index.html"))?;
     assert!(!html.contains("<script"), "{html}");
     for want in [
