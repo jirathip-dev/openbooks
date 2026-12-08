@@ -55,6 +55,10 @@ fn reads_and(more: &[&'static str]) -> Vec<&'static str> {
     [READS.as_slice(), more].concat()
 }
 
+fn approvers_and(more: &[&'static str]) -> Vec<&'static str> {
+    [&READS[..8], &["trade_approve", "trade_void"], &READS[8..], more].concat()
+}
+
 fn names(tools: &Tools, role: Role, signed: &SignedIn) -> Vec<&'static str> {
     tools.offered(role, signed).iter().map(Operation::name).collect()
 }
@@ -62,13 +66,16 @@ fn names(tools: &Tools, role: Role, signed: &SignedIn) -> Vec<&'static str> {
 #[test]
 fn a_mounted_route_becomes_a_tool_with_no_registry_change_and_a_never_field_never_does() -> Res<()> {
     let owner = person(1, "ann@example.com")?;
-    assert_eq!(names(&Tools::new(&[BOOKS]), Role::Owner, &owner), READS);
+    assert_eq!(names(&Tools::new(&[BOOKS]), Role::Owner, &owner), approvers_and(&[]));
     let tools = Tools::new(&[BOOKS, PACK]);
-    assert_eq!(names(&tools, Role::Owner, &owner), reads_and(&["propose", "approve"]));
+    assert_eq!(
+        names(&tools, Role::Owner, &owner),
+        approvers_and(&["propose", "approve"])
+    );
     let all = tools.switch("report", true)?;
     assert_eq!(
         names(&all, Role::Owner, &owner),
-        reads_and(&["propose", "approve", "report"])
+        approvers_and(&["propose", "approve", "report"])
     );
     assert!(matches!(all.switch("leak", true), Err(Error::NoSuchTool(name)) if name == "leak"));
     Ok(())
@@ -81,7 +88,10 @@ fn a_tool_is_offered_only_to_a_role_with_its_word_so_a_viewer_gets_no_propose() 
     let offered = |role| names(&tools, role, &signed);
     assert_eq!(offered(Role::Viewer), reads_and(&["report"]));
     assert_eq!(offered(Role::Staff), reads_and(&["propose"]));
-    assert_eq!(offered(Role::Accountant), reads_and(&["propose", "approve", "report"]));
+    assert_eq!(
+        offered(Role::Accountant),
+        approvers_and(&["propose", "approve", "report"])
+    );
     let assistant = SignedIn {
         via: Via::Assistant,
         ..signed.clone()
@@ -132,7 +142,10 @@ async fn the_tool_list_names_what_the_callers_role_may_call_with_its_input_schem
     books
         .add_member(org, Email::new("vic@example.com")?, Role::Viewer, None)
         .await?;
-    assert_eq!(listed(&books.tools(org).await?)?, reads_and(&["propose", "approve"]));
+    assert_eq!(
+        listed(&books.tools(org).await?)?,
+        approvers_and(&["propose", "approve"])
+    );
     books.host().sign_in(person(2, "vic@example.com")?);
     let json = books.tools(org).await?;
     assert_eq!(listed(&json)?, READS);

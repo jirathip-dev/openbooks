@@ -281,6 +281,10 @@
                                 "type": "string",
                                 "description": "The account's code."
                               },
+                              "contact": {
+                                "type": "string",
+                                "description": "The code of the customer, supplier or employee the line is with."
+                              },
                               "currency": {
                                 "type": "string",
                                 "description": "The code of the currency the amount is in."
@@ -416,6 +420,10 @@
                             "account": {
                               "type": "string",
                               "description": "The account's code."
+                            },
+                            "contact": {
+                              "type": "string",
+                              "description": "The code of the customer, supplier or employee the line is with."
                             },
                             "currency": {
                               "type": "string",
@@ -567,6 +575,10 @@
                             "account": {
                               "type": "string",
                               "description": "The account's code."
+                            },
+                            "contact": {
+                              "type": "string",
+                              "description": "The code of the customer, supplier or employee the line is with."
                             },
                             "currency": {
                               "type": "string",

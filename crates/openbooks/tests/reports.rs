@@ -35,6 +35,7 @@ fn day(month: u8, day: u8) -> Res<Date> {
 fn line(account: &str, currency: &str, amount: i64, base: i64) -> Line {
     Line {
         account: account.to_owned(),
+        contact: None,
         currency: currency.to_owned(),
         amount,
         base,

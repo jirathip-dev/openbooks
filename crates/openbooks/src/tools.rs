@@ -1,4 +1,4 @@
-use openbooks_core::{Date, OrgId, Period, Refusal, Role, Word};
+use openbooks_core::{Date, OrgId, Period, Refusal, Role, TaxPack, Word};
 use sqlx::PgConnection;
 
 use crate::api::{Mount, Operation, Schema};
@@ -12,12 +12,13 @@ const TEXT: usize = 200;
 /// Answers a mount's tool by its name, in the caller's transaction once their role is admitted.
 pub type Serve = for<'a> fn(Ask<'a>) -> Work<'a, Reply>;
 
-/// One tool call: the tool's name and arguments, the company and its database.
+/// One tool call: the tool's name and arguments, the company, its database and its pack's tax rules.
 pub struct Ask<'a> {
     pub db: &'a mut PgConnection,
     pub org: OrgId,
     pub tool: &'static str,
     pub arguments: &'a [(String, String)],
+    pub tax: &'a dyn TaxPack,
 }
 
 impl Ask<'_> {

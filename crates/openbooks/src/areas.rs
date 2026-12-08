@@ -3,6 +3,7 @@ mod audit;
 mod books;
 mod chart;
 mod contacts;
+mod documents;
 mod entries;
 mod items;
 mod members;
@@ -13,6 +14,7 @@ pub use audit::*;
 pub use books::*;
 pub use chart::*;
 pub use contacts::*;
+pub use documents::*;
 pub use entries::*;
 pub use items::*;
 pub use members::*;
@@ -31,6 +33,7 @@ pub const BOOKS: Mount = Mount {
         books::AREA.named("books"),
         chart::AREA.named("chart"),
         contacts::AREA.named("contacts"),
+        documents::AREA.named("documents"),
         entries::AREA.named("entries"),
         items::AREA.named("items"),
         members::AREA.named("members"),

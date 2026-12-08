@@ -4,6 +4,7 @@ use openbooks_core::{OrgId, Word};
 use openbooks_db::{members, org};
 use sqlx::PgConnection;
 
+use crate::kernel::{Packs, pack_of};
 use crate::tools::{answer, listing};
 use crate::{Area, Ask, Error, Host, Kind, Openbooks, Operation, Serve, Work};
 
@@ -37,7 +38,7 @@ impl<H: Host + 'static> Openbooks<H> {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(" ");
-        let work = served(serve, org, op, arguments);
+        let work = served(serve, Arc::clone(&self.packs), org, op, arguments);
         match op.kind() {
             Kind::Write => self.write(org, op, org::record(), detail, None, work).await,
             Kind::Read | Kind::ClosedRead | Kind::Closed | Kind::Call => self.read(org, op, work).await,
@@ -58,17 +59,20 @@ impl<H: Host + 'static> Openbooks<H> {
 
 fn served(
     serve: Serve,
+    packs: Packs,
     org: OrgId,
     op: Operation,
     arguments: Vec<(String, String)>,
 ) -> impl for<'c> FnOnce(&'c mut PgConnection) -> Work<'c, String> + Send + 'static {
     move |db| {
         Box::pin(async move {
+            let pack = pack_of(&packs, db, org).await?;
             let ask = Ask {
                 db,
                 org,
                 tool: op.name(),
                 arguments: &arguments,
+                tax: pack.tax(),
             };
             Ok(answer(serve(ask).await?))
         })

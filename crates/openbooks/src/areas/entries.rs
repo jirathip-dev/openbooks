@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use openbooks_core::{BookKind, Currency, Date, IdempotencyKey, OrgId, Origin, Period, Refusal, Word};
 use openbooks_db::entries::{self, Source};
 pub use openbooks_db::entries::{Entry, Line, PostedEntry, Posting};
-use openbooks_db::{books, chart, org, periods};
+use openbooks_db::{books, chart, contacts, org, periods};
 use sqlx::PgConnection;
 
 use crate::kernel::{PAGE, paged};
@@ -77,7 +77,7 @@ impl CheckedPosting {
         &self.0
     }
 
-    async fn check(db: &mut PgConnection, org: OrgId, posting: Posting) -> Result<Self, Error> {
+    pub(crate) async fn check(db: &mut PgConnection, org: OrgId, posting: Posting) -> Result<Self, Error> {
         if periods::locked(db, org, posting.date).await? {
             return Err(Rule::PERIOD_LOCKED.broken_by(posting.date.month()));
         }
@@ -87,6 +87,26 @@ impl CheckedPosting {
         }
         in_its_book(db, org, &posting).await?;
         Ok(Self(posting))
+    }
+
+    pub(crate) async fn reversing(db: &mut PgConnection, org: OrgId, number: &str, on: Date) -> Result<Self, Error> {
+        let found = entries::entry_by_number(db, org, number).await?;
+        let found = found.ok_or_else(|| Rule::NO_SUCH_ENTRY.broken_by(number))?;
+        if found.reversed_by.is_some() {
+            return Err(Rule::REVERSED.broken_by(number));
+        }
+        let mut lines = entries::lines(db, org, number).await?;
+        for line in &mut lines {
+            line.amount = line.amount.checked_neg().ok_or(Refusal::OVERFLOW)?;
+            line.base = line.base.checked_neg().ok_or(Refusal::OVERFLOW)?;
+        }
+        let posting = Posting {
+            book: found.book,
+            date: on,
+            memo: format!("Reverses {number}"),
+            lines,
+        };
+        Self::check(db, org, posting).await
     }
 }
 
@@ -115,6 +135,11 @@ async fn fits(db: &mut PgConnection, org: OrgId, line: &Line) -> Result<(), Erro
     let account = account.ok_or_else(|| Rule::NO_SUCH_ACCOUNT.broken_by(&line.account))?;
     if !account.active {
         return Err(Rule::ACCOUNT_INACTIVE.broken_by(&line.account));
+    }
+    if let Some(code) = &line.contact
+        && contacts::contact_by(db, org, code, false).await?.is_none()
+    {
+        return Err(Rule::NO_SUCH_CONTACT.broken_by(code));
     }
     for (slot, value) in (1_u16..).zip(&line.dimensions) {
         let Some(code) = value else { continue };
@@ -178,7 +203,8 @@ impl Imported {
                 "{:?} {:?} {} {} {:?}",
                 l.account, l.currency, l.amount, l.base, l.dimensions
             );
-            writeln!(text, "{line}").unwrap_or_default();
+            let contact = l.contact.as_ref().map_or_else(String::new, |c| format!(" {c:?}"));
+            writeln!(text, "{line}{contact}").unwrap_or_default();
         }
         text
     }
@@ -309,23 +335,7 @@ impl<H: Host + 'static> Entries<'_, H> {
         self.0
             .write(org, REVERSE, record, detail, None, move |db| {
                 Box::pin(async move {
-                    let found = entries::entry_by_number(db, org, &number).await?;
-                    let found = found.ok_or_else(|| Rule::NO_SUCH_ENTRY.broken_by(&number))?;
-                    if found.reversed_by.is_some() {
-                        return Err(Rule::REVERSED.broken_by(&number));
-                    }
-                    let mut lines = entries::lines(db, org, &number).await?;
-                    for line in &mut lines {
-                        line.amount = line.amount.checked_neg().ok_or(Refusal::OVERFLOW)?;
-                        line.base = line.base.checked_neg().ok_or(Refusal::OVERFLOW)?;
-                    }
-                    let posting = Posting {
-                        book: found.book,
-                        date: on,
-                        memo: format!("Reverses {number}"),
-                        lines,
-                    };
-                    let checked = CheckedPosting::check(db, org, posting).await?;
+                    let checked = CheckedPosting::reversing(db, org, &number, on).await?;
                     let reversal = next_number(db, org, checked.posting()).await?;
                     let from = Source {
                         reverses: Some(&number),
@@ -399,6 +409,7 @@ fn line(l: &Line) -> Json {
         ("amount", Json::Num(l.amount)),
         ("base", Json::Num(l.base)),
     ]);
+    json = maybe(json, "contact", l.contact.as_ref());
     for (key, value) in ["slot1", "slot2", "slot3"].into_iter().zip(&l.dimensions) {
         json = maybe(json, key, value.as_ref());
     }

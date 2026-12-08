@@ -10,8 +10,8 @@ macro_rules! entry_state {
             "SELECT jsonb_build_object('number', e.number, 'book', e.book, 'date', e.entry_date, 'memo', e.memo, \
              'origin', e.origin, 'series', (SELECT n.code FROM ledger.number n WHERE n.org_id = e.org_id AND n.number = e.number), \
              'reverses', (SELECT r.number FROM ledger.entry r WHERE r.org_id = e.org_id AND r.entry_id = e.reverses), \
-             'lines', (SELECT jsonb_agg(jsonb_build_object('account', a.code, 'currency', l.currency, \
-             'amount', l.amount_minor, 'base', l.base_minor, 'dimensions', (SELECT jsonb_object_agg(k.slot, v.code) \
+             'lines', (SELECT jsonb_agg(jsonb_build_object('account', a.code, 'contact', (SELECT c.code FROM ledger.contact c \
+             WHERE c.org_id = l.org_id AND c.contact_id = l.contact_id), 'currency', l.currency, 'amount', l.amount_minor, 'base', l.base_minor, 'dimensions', (SELECT jsonb_object_agg(k.slot, v.code) \
              FROM ledger.line_dimension d JOIN ledger.dimension k ON k.org_id = d.org_id AND k.kind_id = d.kind_id \
              JOIN ledger.dimension_value v ON v.org_id = d.org_id AND v.value_id = d.value_id \
              WHERE d.org_id = l.org_id AND d.entry_id = l.entry_id AND d.line_no = l.line_no)) ORDER BY l.line_no) \
@@ -34,10 +34,11 @@ pub fn reversal_record(number: &str) -> Record {
     Record::new(format!("reversal:{number}"), state).text(number)
 }
 
-/// One line of an entry: the account, the amount in its currency, its value in the base currency, and the value code it carries in each of the three dimension slots.
+/// One line of an entry: the account, the contact it is with, the amount in its currency, its value in the base currency, and the value code it carries in each of the three dimension slots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub account: String,
+    pub contact: Option<String>,
     pub currency: String,
     pub amount: i64,
     pub base: i64,
@@ -157,7 +158,16 @@ pub async fn entries(
     rows.into_iter().map(entry).collect()
 }
 
-type LineRow = (String, String, i64, i64, Option<String>, Option<String>, Option<String>);
+type LineRow = (
+    String,
+    Option<String>,
+    String,
+    i64,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 /// The lines of the entry with the number, in order.
 pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Vec<Line>, sqlx::Error> {
@@ -169,8 +179,9 @@ pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Ve
         )
     };
     let sql = format!(
-        "SELECT a.code, l.currency, l.amount_minor, l.base_minor, {}, {}, {} FROM ledger.line l \
+        "SELECT a.code, c.code, l.currency, l.amount_minor, l.base_minor, {}, {}, {} FROM ledger.line l \
          JOIN ledger.account a ON a.org_id = l.org_id AND a.account_id = l.account_id \
+         LEFT JOIN ledger.contact c ON c.org_id = l.org_id AND c.contact_id = l.contact_id \
          JOIN ledger.entry e ON e.org_id = l.org_id AND e.entry_id = l.entry_id \
          WHERE l.org_id = $1 AND e.number = $2 ORDER BY l.line_no",
         value(1),
@@ -180,8 +191,9 @@ pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Ve
     let rows: Vec<LineRow> = query_as(&sql).bind(org.get()).bind(number).fetch_all(db).await?;
     let lines = rows
         .into_iter()
-        .map(|(account, currency, amount, base, one, two, three)| Line {
+        .map(|(account, contact, currency, amount, base, one, two, three)| Line {
             account,
+            contact,
             currency,
             amount,
             base,
@@ -261,8 +273,9 @@ pub async fn post(
 
 async fn add_line(db: &mut PgConnection, org: OrgId, entry: i64, n: i32, line: &Line) -> Result<(), sqlx::Error> {
     query(
-        "INSERT INTO ledger.line (org_id, entry_id, line_no, account_id, currency, amount_minor, base_minor) \
-         SELECT $1, $2, $3, account_id, $4, $5, $6 FROM ledger.account WHERE org_id = $1 AND code = $7",
+        "INSERT INTO ledger.line (org_id, entry_id, line_no, account_id, currency, amount_minor, base_minor, contact_id) \
+         SELECT $1, $2, $3, account_id, $4, $5, $6, (SELECT contact_id FROM ledger.contact WHERE org_id = $1 AND code = $8) \
+         FROM ledger.account WHERE org_id = $1 AND code = $7",
     )
     .bind(org.get())
     .bind(entry)
@@ -271,6 +284,7 @@ async fn add_line(db: &mut PgConnection, org: OrgId, entry: i64, n: i32, line: &
     .bind(line.amount)
     .bind(line.base)
     .bind(&line.account)
+    .bind(&line.contact)
     .execute(&mut *db)
     .await?;
     for (slot, value) in (1_i16..).zip(&line.dimensions) {
@@ -308,6 +322,11 @@ impl Shape for Line {
         let value = Option::<String>::schema;
         Schema::Object(vec![
             field("account", "The account's code.", String::schema()),
+            field(
+                "contact",
+                "The code of the customer, supplier or employee the line is with.",
+                value(),
+            ),
             field(
                 "currency",
                 "The code of the currency the amount is in.",

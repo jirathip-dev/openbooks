@@ -25,6 +25,7 @@ fn line(account: &str, base: i64) -> Line {
     let project = (account == "5000").then(|| "P1".to_owned());
     Line {
         account: account.to_owned(),
+        contact: None,
         currency: "XTS".to_owned(),
         amount: base,
         base,
@@ -320,7 +321,7 @@ async fn a_hosts_and_a_packs_entry_post_once_and_read_back_by_book_and_number(po
 }
 
 fn state(number: &str, series: &str, origin: Option<&str>, reverses: Option<&str>, sign: i64) -> Value {
-    let line = |account: &str, minor: i64| json!({"account": account, "currency": "XTS", "amount": minor, "base": minor, "dimensions": null});
+    let line = |account: &str, minor: i64| json!({"account": account, "contact": null, "currency": "XTS", "amount": minor, "base": minor, "dimensions": null});
     let (date, memo) = match reverses {
         Some(of) => ("2026-11-30", format!("Reverses {of}")),
         None => ("2026-11-24", "Test".to_owned()),

@@ -18,6 +18,7 @@ async fn opened(pool: &PgPool) -> Res<(Books, OrgId)> {
 
 fn sale(day: u8) -> Result<Posting, Refusal> {
     let line = |account: &str, base: i64| Line {
+        contact: None,
         account: account.to_owned(),
         currency: "XTS".to_owned(),
         amount: base,
