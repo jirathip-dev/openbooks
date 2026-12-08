@@ -154,6 +154,102 @@ paths = ["crates/openbooks/src/areas/*.rs"]
 reason = "the kernel names no area and an area names no other: areas meet in the database crate"
 comments = true
 
+[[ban]]
+pattern = ''
+paths = ["web/src/**/*.css", "packs/*/web/**/*.css"]
+reason = "no stylesheet: openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = 'style='
+paths = ["web/src/**", "packs/*/web/**"]
+reason = "openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = '.style.'
+paths = ["web/src/**", "packs/*/web/**"]
+reason = "openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = 'innerHTML'
+paths = ["web/src/**", "packs/*/web/**"]
+reason = "openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = 'document.createElement'
+paths = ["web/src/**", "packs/*/web/**"]
+reason = "openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = 'className'
+paths = ["web/src/**", "packs/*/web/**"]
+reason = "openbooks draws every screen with Blocks: design with what Blocks has, never hand-rolled UI"
+comments = true
+
+[[ban]]
+pattern = '"react'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"preact'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"vue'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"svelte'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"lit"'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"solid-js'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"@angular/'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"jquery'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"@mui/'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
+[[ban]]
+pattern = '"tailwindcss'
+paths = ["web/src/**", "web/package.json", "packs/*/web/**"]
+reason = "no UI library but @jirathip-dev/blocks: design with what Blocks has"
+comments = true
+
 [[size]]
 paths = ["crates/*/src/**/*.rs", "crates/*/tests/**/*.rs", "packs/*/src/**/*.rs"]
 max_file_lines = 600
