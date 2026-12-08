@@ -11,5 +11,6 @@ pub mod members;
 pub mod org;
 pub mod periods;
 pub mod reports;
+pub mod sales;
 pub mod schema;
 pub mod years;

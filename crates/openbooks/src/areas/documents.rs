@@ -319,14 +319,7 @@ impl<H: Host + 'static, F: Family> Documents<'_, H, F> {
                     let pack = pack_of(&packs, db, org).await?;
                     let found = draft::<F>(db, org, id).await?;
                     let (checked, tax) = reckon(db, org, pack.tax(), &found.journal).await?;
-                    let posting = checked.posting().clone();
-                    Ok(Preview {
-                        book: posting.book,
-                        date: posting.date,
-                        memo: posting.memo,
-                        lines: posting.lines,
-                        tax,
-                    })
+                    Ok(Preview::of(&checked, tax))
                 })
             })
             .await
@@ -376,20 +369,46 @@ fn serve(ask: Ask<'_>) -> Work<'_, Reply> {
 }
 
 async fn answer(ask: Ask<'_>) -> Result<Reply, Error> {
-    let id = ask
-        .argument("id")
-        .and_then(|id| id.parse().ok())
-        .ok_or(Refusal::BAD_ID)?;
-    let id = DocumentId::new(id)?;
-    let number = match ask.tool {
-        "trade_approve" => approve::<Trade>(ask.db, ask.org, ask.tax, id).await?,
-        "trade_void" => {
-            let on = Date::parse(ask.argument("date").unwrap_or_default())?;
-            void::<Trade>(ask.db, ask.org, id, on).await?
-        }
-        other => return Err(Error::NoSuchTool(other.to_owned())),
+    let number = match DocumentCall::of(&ask, Trade::APPROVE, Trade::VOID)? {
+        DocumentCall::Approve(id) => approve::<Trade>(ask.db, ask.org, ask.tax, id).await?,
+        DocumentCall::Void(id, on) => void::<Trade>(ask.db, ask.org, id, on).await?,
     };
     Ok(Reply::One(text(&number)))
+}
+
+pub(crate) enum DocumentCall {
+    Approve(DocumentId),
+    Void(DocumentId, Date),
+}
+
+impl DocumentCall {
+    pub(crate) fn of(ask: &Ask<'_>, approve: Operation, void: Operation) -> Result<Self, Error> {
+        let id = ask
+            .argument("id")
+            .and_then(|id| id.parse().ok())
+            .ok_or(Refusal::BAD_ID)?;
+        let id = DocumentId::new(id)?;
+        if ask.tool == approve.name() {
+            Ok(Self::Approve(id))
+        } else if ask.tool == void.name() {
+            Ok(Self::Void(id, Date::parse(ask.argument("date").unwrap_or_default())?))
+        } else {
+            Err(Error::NoSuchTool(ask.tool.to_owned()))
+        }
+    }
+}
+
+impl Preview {
+    pub(crate) fn of(checked: &CheckedPosting, tax: Vec<TaxAmount>) -> Self {
+        let posting = checked.posting().clone();
+        Self {
+            book: posting.book,
+            date: posting.date,
+            memo: posting.memo,
+            lines: posting.lines,
+            tax,
+        }
+    }
 }
 
 impl Shape for Preview {

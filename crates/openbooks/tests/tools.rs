@@ -57,7 +57,15 @@ fn reads_and(more: &[&'static str]) -> Vec<&'static str> {
 }
 
 fn approvers_and(more: &[&'static str]) -> Vec<&'static str> {
-    [&READS[..8], &["trade_approve", "trade_void"], &READS[8..], more].concat()
+    [
+        &READS[..8],
+        &["trade_approve", "trade_void"],
+        &READS[8..14],
+        &["sales_approve", "sales_void"],
+        &READS[14..],
+        more,
+    ]
+    .concat()
 }
 
 fn names(tools: &Tools, role: Role, signed: &SignedIn) -> Vec<&'static str> {

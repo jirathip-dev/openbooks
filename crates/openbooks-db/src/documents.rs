@@ -142,7 +142,7 @@ type LineRow = (
     Option<String>,
 );
 
-/// The document of the family with the id, with its current lines; none for another family's.
+/// The journal of the family with the id, with its current lines; none for another family's or another kind.
 pub async fn document(
     db: &mut PgConnection,
     org: OrgId,
@@ -152,7 +152,7 @@ pub async fn document(
     let row: Option<Row> = query_as(
         "SELECT state, number, party_name, book, extract(year FROM document_date)::int, \
          extract(month FROM document_date)::int, extract(day FROM document_date)::int, memo, contact \
-         FROM ledger.document WHERE org_id = $1 AND family = $2 AND document_id = $3",
+         FROM ledger.document WHERE org_id = $1 AND family = $2 AND document_id = $3 AND kind = 'journal'",
     )
     .bind(org.get())
     .bind(family)

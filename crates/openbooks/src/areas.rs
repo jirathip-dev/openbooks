@@ -10,6 +10,7 @@ mod items;
 mod members;
 mod periods;
 mod reports;
+mod sales;
 mod years;
 
 pub use audit::*;
@@ -23,6 +24,7 @@ pub use items::*;
 pub use members::*;
 pub use periods::*;
 pub use reports::*;
+pub use sales::*;
 pub use years::*;
 
 use crate::Mount;
@@ -44,6 +46,7 @@ pub const BOOKS: Mount = Mount {
         members::AREA.named("members"),
         periods::AREA.named("periods"),
         reports::AREA.named("reports"),
+        sales::AREA.named("sales"),
         years::AREA.named("years"),
     ],
 };
