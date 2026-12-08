@@ -61,4 +61,4 @@ On `main` and `staging`:
 
 ## License
 
-Apache-2.0
+Apache-2.0: see [LICENSE](LICENSE).
