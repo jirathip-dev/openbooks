@@ -1,0 +1,25 @@
+about = "zero hand-rolled CSS or custom AppBlock kinds in openbooks web/crates"
+fix = "use Blocks primitives only; never add raw .css files or AppBlock/Block::App custom kinds"
+budget_secs = 30
+paths = ["web/**", "packs/**", "crates/**", ".gatekeeper/gates/ui-ratchet.toml"]
+run = """
+python3 - << 'EOF'
+import sys
+from pathlib import Path
+
+css = sorted(
+    str(p) for root in ("web", "packs") if Path(root).exists()
+    for p in Path(root).rglob("*.css")
+    if "node_modules" not in p.parts and "dist" not in p.parts
+)
+app_kinds = sorted(
+    str(p) for p in Path("crates").rglob("*.rs")
+    if "AppBlock" in p.read_text(errors="ignore") or "Block::App" in p.read_text(errors="ignore")
+)
+print(f"openbooks hand-rolled CSS: {len(css)}, custom AppBlock refs: {len(app_kinds)}")
+if css or app_kinds:
+    for f in css: print(f"FAIL CSS: {f}", file=sys.stderr)
+    for f in app_kinds: print(f"FAIL AppBlock: {f}", file=sys.stderr)
+    sys.exit(1)
+EOF
+"""
