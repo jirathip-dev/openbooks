@@ -6,7 +6,7 @@ use openbooks::{Area, BOOKS, Kind, Mount, Never, Operation, Page};
 use openbooks_core::{Email, Word};
 use serde_json::{Value, json};
 
-mod common;
+use super::common;
 
 use common::Res;
 

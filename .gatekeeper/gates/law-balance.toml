@@ -1,0 +1,14 @@
+about = "double-entry balance conservation holds across postings, reversals cancel to zero, and sales and closing legs always sum debits equal to credits"
+fix = "fix balance, reversal, closing or sales leg logic in crates/openbooks-core/src/balance.rs to satisfy the counterexample Kani printed"
+setup = ["rust"]
+paths = ["crates/openbooks-core/src/balance.rs", "crates/openbooks-core/src/document.rs", "crates/openbooks-core/src/scale.rs", "Cargo.toml", "Cargo.lock", ".gatekeeper/gates/law-balance.toml"]
+budget_secs = 300
+
+[law]
+holds = ["crates/openbooks-core/src/balance.rs"]
+
+[[step]]
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness balance::proofs::posting_and_reversal_laws"
+
+[[step]]
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness balance::proofs::sale_and_closing_laws"

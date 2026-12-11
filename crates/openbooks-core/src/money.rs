@@ -137,15 +137,14 @@ impl Money {
                 *part += left_over.signum();
             }
         }
-        parts
-            .into_iter()
-            .map(|minor| {
-                Ok(Self {
-                    minor: i64::try_from(minor).map_err(|_| Refusal::OVERFLOW)?,
-                    ..self
-                })
-            })
-            .collect()
+        let mut out = Vec::with_capacity(parts.len());
+        for minor in parts {
+            out.push(Self {
+                minor: i64::try_from(minor).map_err(|_| Refusal::OVERFLOW)?,
+                ..self
+            });
+        }
+        Ok(out)
     }
 
     fn scaled(self, by: i128, scale: i128) -> Result<Self, Refusal> {
@@ -191,5 +190,119 @@ impl Valued {
 
     pub fn base(self) -> Money {
         self.base
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use crate::scale::is_rule;
+
+    fn verify_arithmetic_and_isolation(c1: Currency, c2: Currency) {
+        let a: i64 = kani::any();
+        let b: i64 = kani::any();
+        let m1 = Money::new(a, c1);
+        let m2 = Money::new(b, c2);
+        assert!(matches!(
+            m1.checked_add(m2),
+            Err(Refusal::CurrencyMismatch { left, right }) if left == c1 && right == c2
+        ));
+        assert!(matches!(
+            m1.checked_sub(m2),
+            Err(Refusal::CurrencyMismatch { left, right }) if left == c1 && right == c2
+        ));
+
+        let same_b = Money::new(b, c1);
+        match (m1.checked_add(same_b), a.checked_add(b)) {
+            (Ok(added), Some(sum)) => {
+                assert_eq!(added, Money::new(sum, c1));
+                assert!(matches!(added.checked_sub(same_b), Ok(back) if back == m1));
+            }
+            (Err(err), None) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            _ => unreachable!(),
+        }
+        match (m1.checked_neg(), a.checked_neg()) {
+            (Ok(neg), Some(want)) => {
+                assert_eq!(neg, Money::new(want, c1));
+                assert!(matches!(m1.checked_add(neg), Ok(z) if z == Money::new(0, c1)));
+            }
+            (Err(err), None) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn arithmetic_and_valued_laws() {
+        let p1: u8 = kani::any();
+        let p2: u8 = kani::any();
+        kani::assume(p1 <= 4 && p2 <= 4);
+        if let (Ok(c1), Ok(c2)) = (Currency::new("AAA", p1), Currency::new("BBB", p2)) {
+            verify_arithmetic_and_isolation(c1, c2);
+        } else {
+            unreachable!();
+        }
+        assert!(matches!(Currency::new("AAA", 5), Err(err) if is_rule(err, Refusal::BAD_CURRENCY)));
+
+        let Ok(xts) = Currency::new("XTS", 2) else {
+            unreachable!();
+        };
+        let rate_u: i64 = kani::any();
+        let sample: i8 = kani::any();
+        kani::assume(rate_u > 0);
+        if let Ok(rate) = Rate::from_e8(rate_u) {
+            let amt = Money::new(i64::from(sample), xts);
+            match Valued::at(amt, rate, xts) {
+                Ok(v) => {
+                    assert!(rate == Rate::ONE && v.amount() == amt && v.base() == amt);
+                }
+                Err(err) => {
+                    assert!(rate != Rate::ONE && is_rule(err, Refusal::BAD_RATE));
+                }
+            }
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn allocation_conservation_laws() {
+        let Ok(c1) = Currency::new("XTS", 2) else {
+            unreachable!();
+        };
+        let total: i8 = kani::any();
+        let w0: u8 = kani::any();
+        let w1: u8 = kani::any();
+        kani::assume((-32..=32).contains(&total) && w0 <= 4 && w1 <= 4);
+        let weights = [u64::from(w0), u64::from(w1)];
+        let sum_w = i128::from(w0) + i128::from(w1);
+        let money = Money::new(i64::from(total), c1);
+        if sum_w == 0 {
+            assert!(matches!(money.allocate(&weights), Err(err) if is_rule(err, Refusal::NO_WEIGHTS)));
+        } else if let Ok(parts) = money.allocate(&weights) {
+            assert_eq!(parts.len(), 2);
+            let mut sum_parts: i128 = 0;
+            for (part, &w) in parts.iter().zip(&weights) {
+                assert_eq!(part.currency(), c1);
+                sum_parts += i128::from(part.minor());
+                if w == 0 {
+                    assert_eq!(part.minor(), 0);
+                }
+                let gap = i128::from(part.minor()) * sum_w - i128::from(total) * i128::from(w);
+                assert!(gap.abs() < sum_w);
+            }
+            assert_eq!(sum_parts, i128::from(total));
+            if w0 == w1
+                && total > 0
+                && let [p0, p1] = parts.as_slice()
+            {
+                assert!(p0.minor() >= p1.minor());
+            }
+        } else {
+            unreachable!();
+        }
     }
 }

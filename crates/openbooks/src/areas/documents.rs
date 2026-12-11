@@ -156,7 +156,7 @@ async fn found<F: Family>(db: &mut PgConnection, org: OrgId, id: DocumentId) -> 
 
 async fn draft<F: Family>(db: &mut PgConnection, org: OrgId, id: DocumentId) -> Result<Document, Error> {
     let found = found::<F>(db, org, id).await?;
-    if found.state == DocumentState::Draft {
+    if found.state.can_edit() {
         Ok(found)
     } else {
         Err(Rule::NOT_DRAFT.broken_by(id.get()))
@@ -232,7 +232,10 @@ async fn approve<F: Family>(
 
 async fn void<F: Family>(db: &mut PgConnection, org: OrgId, id: DocumentId, on: Date) -> Result<String, Error> {
     let found = found::<F>(db, org, id).await?;
-    let (DocumentState::Approved, Some(number)) = (found.state, found.number) else {
+    let (Some(next), Some(number)) = (
+        found.state.transition(openbooks_core::DocumentAction::Void),
+        found.number,
+    ) else {
         return Err(Rule::NOT_APPROVED.broken_by(id.get()));
     };
     let checked = CheckedPosting::reversing(db, org, &number, on).await?;
@@ -242,7 +245,7 @@ async fn void<F: Family>(db: &mut PgConnection, org: OrgId, id: DocumentId, on: 
         ..Source::default()
     };
     entries::post(db, org, checked.posting(), &reversal, from).await?;
-    documents::set_state(db, org, id, DocumentState::Void).await?;
+    documents::set_state(db, org, id, next).await?;
     Ok(reversal)
 }
 

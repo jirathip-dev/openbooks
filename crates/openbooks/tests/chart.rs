@@ -4,7 +4,7 @@ use openbooks_core::{AccountType, Currency, Date, Email, IdempotencyKey, OrgId, 
 use serde_json::{Value, json};
 use sqlx::{PgPool, query, query_scalar};
 
-mod common;
+use super::common;
 
 use common::{Res, books, person};
 

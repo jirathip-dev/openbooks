@@ -6,7 +6,7 @@ use openbooks_core::{OrgId, Refusal, Role, UserId, Word};
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
-mod common;
+use super::common;
 
 use common::{Res, books, email, person};
 

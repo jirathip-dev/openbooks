@@ -5,7 +5,7 @@ use openbooks_core::{BookKind, Check, ContactKind, Date, FileId, IdempotencyKey,
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-mod common;
+use super::common;
 
 use common::{Res, books, chart, person, ties};
 

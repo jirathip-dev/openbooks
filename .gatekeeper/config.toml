@@ -1,12 +1,21 @@
 packs = ["core", "rust", "ts"]
 integration = "staging"
 
+[cache]
+
+[scope]
+graphs = ["cargo"]
+ignore = ["docs/**", "**/*.md"]
+
 [ts]
 projects = ["web", "packs/th/web"]
-install = "npm ci --no-audit --no-fund"
+install = "sh ci/web-install.sh"
 
 [docs]
 watch = ["crates/openbooks/src/api.rs", "crates/openbooks/src/openapi.rs", "surface/books.openapi.json", "crates/openbooks-server/src/main.rs"]
+
+[off]
+"rust/doctest" = "no doc comment in crates/ holds a code block (one /// line per item, .drover/rules.md); the run would build the workspace to test nothing"
 
 [pin]
 version = "1.12.0"

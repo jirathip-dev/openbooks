@@ -5,7 +5,7 @@ use openbooks::{Error, Member, Openbooks, Scope, SignedIn, Via};
 use openbooks_core::{Currency, Origin, ProjectId, Role, UserId, Word};
 use sqlx::{PgPool, query_scalar};
 
-mod common;
+use super::common;
 
 use common::{Res, audits, books, email, person};
 

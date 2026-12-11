@@ -8,7 +8,7 @@ use openbooks_db::books::take_number;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, query_scalar, raw_sql};
 
-mod common;
+use super::common;
 
 use common::{Res, books, person};
 

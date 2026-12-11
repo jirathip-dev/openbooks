@@ -5,6 +5,11 @@ description = "openbooks: the domain types and rules of the books"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [lints]
 workspace = true

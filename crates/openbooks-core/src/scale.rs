@@ -62,3 +62,72 @@ impl Shape for Quantity {
         Schema::Scalar(Scalar::integer("int64", 0).scaled(Quantity::SCALE))
     }
 }
+
+#[cfg(kani)]
+pub(crate) fn is_rule(got: Refusal, want: Refusal) -> bool {
+    match (got, want) {
+        (Refusal::Rule(a), Refusal::Rule(b)) => a.len() == b.len() && a.as_bytes().first() == b.as_bytes().first(),
+        _ => false,
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn verify_overflow_boundary(base: i128, delta: i8) {
+        let n = base + i128::from(delta);
+        let res = div_round(n, 2);
+        let exact_half = n / 2 + if n % 2 != 0 { n.signum() } else { 0 };
+        match (res, i64::try_from(exact_half)) {
+            (Ok(got), Ok(want)) => assert_eq!(got, want),
+            (Err(err), Err(_)) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(2)]
+    fn div_round_and_rate_laws() {
+        let units: i64 = kani::any();
+        match Rate::from_e8(units) {
+            Ok(rate) => {
+                assert!(units > 0 && rate.e8() == units);
+            }
+            Err(err) => {
+                assert!(units <= 0 && is_rule(err, Refusal::BAD_RATE));
+            }
+        }
+        assert_eq!(Rate::ONE.e8(), Rate::SCALE);
+
+        let n: i8 = kani::any();
+        let d: i8 = kani::any();
+        match div_round(i128::from(n), 0) {
+            Err(err) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            Ok(_) => unreachable!(),
+        }
+        kani::assume(d > 0 && d <= 16);
+        let n128 = i128::from(n);
+        let d128 = i128::from(d);
+        if let Ok(q) = div_round(n128, d128) {
+            let diff = i128::from(q) * d128 - n128;
+            assert!(diff.abs() * 2 <= d128);
+            if diff.abs() * 2 == d128 {
+                assert_eq!(diff.signum(), n128.signum());
+            }
+            assert!(matches!(div_round(-n128, d128), Ok(neg) if neg == -q));
+        } else {
+            unreachable!();
+        }
+        assert!(matches!(div_round(0, d128), Ok(0)));
+
+        let delta: i8 = kani::any();
+        kani::assume((-3..=3).contains(&delta));
+        verify_overflow_boundary(i128::from(i64::MAX) * 2, delta);
+        verify_overflow_boundary(i128::from(i64::MIN) * 2, delta);
+    }
+}

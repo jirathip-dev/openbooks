@@ -6,4 +6,5 @@ serde_json = "reads JSON: the site example's screen and theme, and in tests the 
 sqlx = "the Postgres driver of openbooks-db: migrations, the checked query cache and #[sqlx::test] databases"
 
 [npm]
+fast-check = "property-based testing for pure web accounting, money formatting/parsing, totals and validation invariants"
 typescript = "the type checker behind tsc --noEmit on web/ and packs/th/web/"

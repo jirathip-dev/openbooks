@@ -5,10 +5,12 @@
   "workspaces": {
     "web": {
       "entry": [
-        "src/index.ts"
+        "src/index.ts",
+        "test/**/*.test.ts"
       ],
       "project": [
-        "src/**/*.ts"
+        "src/**/*.ts",
+        "test/**/*.ts"
       ]
     },
     "packs/th/web": {

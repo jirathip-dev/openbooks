@@ -42,6 +42,38 @@ impl DocumentState {
             .find(|s| s.as_str() == text)
             .ok_or(Refusal::BAD_DOCUMENT_STATE)
     }
+
+    /// Whether the document may still be edited or previewed.
+    pub fn can_edit(self) -> bool {
+        matches!(self, Self::Draft)
+    }
+
+    /// Whether the document has reached a final state with no further transitions.
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Void | Self::Discarded)
+    }
+
+    /// The next state after applying `action`, or none if the transition is refused.
+    pub fn transition(self, action: DocumentAction) -> Option<Self> {
+        match (self, action) {
+            (Self::Draft, DocumentAction::Approve) => Some(Self::Approved),
+            (Self::Draft, DocumentAction::Discard) => Some(Self::Discarded),
+            (Self::Approved, DocumentAction::Void) => Some(Self::Void),
+            _ => None,
+        }
+    }
+}
+
+/// A lifecycle action attempted on a document: approve, void or discard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocumentAction {
+    Approve,
+    Void,
+    Discard,
+}
+
+impl DocumentAction {
+    pub const ALL: [Self; 3] = [Self::Approve, Self::Void, Self::Discard];
 }
 
 impl Shape for DocumentState {
@@ -92,5 +124,66 @@ impl SaleKind {
 impl Shape for SaleKind {
     fn schema() -> Schema {
         Schema::Words(SaleKind::ALL.map(SaleKind::as_str).to_vec())
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn verify_single_step(state: DocumentState, action: DocumentAction) {
+        let next = state.transition(action);
+        assert_eq!(state.can_edit(), state == DocumentState::Draft);
+        assert_eq!(
+            state.is_terminal(),
+            matches!(state, DocumentState::Void | DocumentState::Discarded)
+        );
+        if state.is_terminal() {
+            assert_eq!(next, None);
+        }
+        if state == DocumentState::Draft && action == DocumentAction::Void {
+            assert_eq!(next, None);
+        }
+        if state == DocumentState::Approved && action != DocumentAction::Void {
+            assert_eq!(next, None);
+        }
+        if let Some(target) = next {
+            assert_ne!(target, DocumentState::Draft);
+            assert_ne!(target, state);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(13)]
+    fn document_lifecycle_and_sale_kind_laws() {
+        let s_idx: u8 = kani::any();
+        let a1_idx: u8 = kani::any();
+        let a2_idx: u8 = kani::any();
+        let a3_idx: u8 = kani::any();
+        kani::assume(s_idx < 4 && a1_idx < 3 && a2_idx < 3 && a3_idx < 3);
+
+        let state = DocumentState::ALL[usize::from(s_idx)];
+        let a1 = DocumentAction::ALL[usize::from(a1_idx)];
+        let a2 = DocumentAction::ALL[usize::from(a2_idx)];
+        let a3 = DocumentAction::ALL[usize::from(a3_idx)];
+
+        assert_eq!(DocumentState::parse(state.as_str()), Ok(state));
+        verify_single_step(state, a1);
+
+        if let Some(s1) = state.transition(a1)
+            && let Some(s2) = s1.transition(a2)
+        {
+            assert_eq!(state, DocumentState::Draft);
+            assert_eq!(s1, DocumentState::Approved);
+            assert_eq!(s2, DocumentState::Void);
+            assert!(s2.is_terminal());
+            assert_eq!(s2.transition(a3), None);
+        }
+
+        let k_idx: u8 = kani::any();
+        kani::assume(k_idx < 3);
+        let kind = SaleKind::ALL[usize::from(k_idx)];
+        assert_eq!(SaleKind::parse(kind.as_str()), Ok(kind));
+        assert_eq!(kind.sign(), if kind == SaleKind::CreditNote { -1 } else { 1 });
     }
 }

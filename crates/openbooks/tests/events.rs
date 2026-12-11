@@ -6,7 +6,7 @@ use openbooks::{Error, Event, Hooks, Openbooks, Rule, SignedIn, Via, Work};
 use openbooks_core::{Currency, Email, IdempotencyKey, OrgId, Origin, Role, UserId};
 use sqlx::{PgConnection, PgPool, query_as, query_scalar};
 
-mod common;
+use super::common;
 
 use common::Res;
 

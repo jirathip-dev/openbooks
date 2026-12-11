@@ -117,18 +117,18 @@ async fn balanced(db: &mut PgConnection, org: OrgId, posting: &Posting) -> Resul
         return Err(Rule::NO_LINES.broken());
     }
     let base = org::base_currency(db, org).await?.ok_or(Refusal::BAD_ID)?;
-    let mut sum: i64 = 0;
+    let mut bases = Vec::with_capacity(posting.lines.len());
     for line in &posting.lines {
         Currency::new(&line.currency, 0)?;
         if line.currency == base && line.amount != line.base {
             return Err(Rule::BASE_VALUE.broken_by(&base));
         }
-        sum = sum.checked_add(line.base).ok_or(Refusal::OVERFLOW)?;
+        bases.push(line.base);
     }
-    if sum == 0 {
-        Ok(())
-    } else {
-        Err(Rule::UNBALANCED.broken_by(sum))
+    match openbooks_core::posting_imbalance(&bases)? {
+        None => Err(Rule::NO_LINES.broken()),
+        Some(0) => Ok(()),
+        Some(sum) => Err(Rule::UNBALANCED.broken_by(sum)),
     }
 }
 

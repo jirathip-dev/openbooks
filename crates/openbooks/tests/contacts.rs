@@ -1,4 +1,4 @@
-mod common;
+use super::common;
 
 use openbooks::testing::TestHost;
 use openbooks::{BOOKS, Contact, Error, Identity, Openbooks, Rule, Terms};

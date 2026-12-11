@@ -33,6 +33,10 @@ fn arch_gate(name: &str, fixture: Option<&Path>) -> Res<(bool, String)> {
     for config in [
         ".gatekeeper/run",
         ".gatekeeper/config.toml",
+        ".gatekeeper/deps.toml",
+        ".gatekeeper/surface.jq",
+        ".gatekeeper/surface.sh",
+        ".gatekeeper/gates/surface.toml",
         ".drover/arch.toml",
         "ci/gen.sh",
     ] {
@@ -42,7 +46,6 @@ fn arch_gate(name: &str, fixture: Option<&Path>) -> Res<(bool, String)> {
         }
         fs::copy(root().join(config), dest)?;
     }
-    overlay(&root().join(".gatekeeper"), &tree.join(".gatekeeper"))?;
     let before = fixture.map(|f| f.with_file_name("before")).filter(|b| b.exists());
     if let Some(before) = &before {
         overlay(before, &tree)?;
@@ -51,9 +54,12 @@ fn arch_gate(name: &str, fixture: Option<&Path>) -> Res<(bool, String)> {
     if let Some(fixture) = fixture {
         overlay(fixture, &tree)?;
     }
+    if !tree.join("Cargo.toml").exists() {
+        fs::write(tree.join("Cargo.toml"), "[workspace]\n")?;
+    }
     let gate = if before.is_some() { "local/surface" } else { "core/arch" };
     let out = Command::new(tree.join(".gatekeeper/run"))
-        .args(["check", "--gate", gate])
+        .args(["check", "--no-cache", "--gate", gate])
         .current_dir(&tree)
         .output()?;
     let log = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);

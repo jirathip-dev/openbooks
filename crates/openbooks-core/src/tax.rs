@@ -126,3 +126,137 @@ impl TaxPack for NoTax {
         &[]
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use crate::scale::is_rule;
+
+    fn mk_doc(currency: Currency, lines: Vec<Line>) -> Document {
+        let Ok(date) = Date::new(2026, 1, 1) else {
+            unreachable!();
+        };
+        Document {
+            lines,
+            party: Party {
+                name: String::new(),
+                tax_id: None,
+            },
+            date,
+            currency,
+            rate: Rate::ONE,
+        }
+    }
+
+    fn build_doc(xts: Currency, a: i64, b: i64, a_t1: bool, b_t1: bool, b_t2: bool) -> Document {
+        let codes0 = if a_t1 { vec![String::from("T1")] } else { Vec::new() };
+        let codes1 = match (b_t1, b_t2) {
+            (true, true) => vec![String::from("T1"), String::from("T2")],
+            (true, false) => vec![String::from("T1")],
+            (false, true) => vec![String::from("T2")],
+            (false, false) => Vec::new(),
+        };
+        mk_doc(
+            xts,
+            vec![
+                Line {
+                    amount: Money::new(a, xts),
+                    codes: codes0,
+                },
+                Line {
+                    amount: Money::new(b, xts),
+                    codes: codes1,
+                },
+            ],
+        )
+    }
+
+    fn verify_taxable(doc: &Document, xts: Currency, a: i64, b: i64, a_t1: bool, b_t1: bool, b_t2: bool) {
+        match (doc.taxable(None), a.checked_add(b)) {
+            (Ok(got), Some(sum)) => assert_eq!(got, Money::new(sum, xts)),
+            (Err(err), None) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            _ => unreachable!(),
+        }
+        let want_t1 = match (a_t1, b_t1) {
+            (true, true) => a.checked_add(b),
+            (true, false) => Some(a),
+            (false, true) => Some(b),
+            (false, false) => Some(0),
+        };
+        match (doc.taxable(Some("T1")), want_t1) {
+            (Ok(got), Some(sum)) => assert_eq!(got, Money::new(sum, xts)),
+            (Err(err), None) => {
+                assert!(is_rule(err, Refusal::OVERFLOW));
+            }
+            _ => unreachable!(),
+        }
+        if a_t1
+            && !b_t1
+            && b_t2
+            && let (Ok(tot), Ok(p1), Ok(p2)) = (doc.taxable(None), doc.taxable(Some("T1")), doc.taxable(Some("T2")))
+        {
+            assert_eq!(p1.checked_add(p2), Ok(tot));
+        }
+    }
+
+    fn verify_codes(doc: &Document, a_t1: bool, b_t1: bool, b_t2: bool) {
+        let known = [TaxCode {
+            code: "T1",
+            due: Due::Document,
+        }];
+        match (doc.only(&known), b_t2) {
+            (Ok(()), false) => {}
+            (Err(err), true) => {
+                assert!(is_rule(err, Refusal::UNKNOWN_TAX_CODE));
+            }
+            _ => unreachable!(),
+        }
+        let any_code = a_t1 || b_t1 || b_t2;
+        match (NoTax.document_tax(doc), any_code) {
+            (Ok(lines), false) => {
+                assert!(lines.is_empty());
+            }
+            (Err(err), true) => {
+                assert!(is_rule(err, Refusal::UNKNOWN_TAX_CODE));
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn document_taxable_and_code_laws() {
+        let Ok(xts) = Currency::new("XTS", 2) else {
+            unreachable!();
+        };
+        let Ok(xaa) = Currency::new("XAA", 2) else {
+            unreachable!();
+        };
+        let a: i64 = kani::any();
+        let b: i64 = kani::any();
+        let a_t1: bool = kani::any();
+        let b_t1: bool = kani::any();
+        let b_t2: bool = kani::any();
+        let doc = build_doc(xts, a, b, a_t1, b_t1, b_t2);
+        verify_taxable(&doc, xts, a, b, a_t1, b_t1, b_t2);
+        verify_codes(&doc, a_t1, b_t1, b_t2);
+
+        let mixed = mk_doc(
+            xts,
+            vec![Line {
+                amount: Money::new(a, xaa),
+                codes: Vec::new(),
+            }],
+        );
+        assert!(matches!(
+            mixed.taxable(None),
+            Err(Refusal::CurrencyMismatch { left, right }) if left == xts && right == xaa
+        ));
+        assert!(matches!(
+            NoTax.settlement_tax(&mixed, &["W1"]),
+            Err(err) if is_rule(err, Refusal::UNKNOWN_TAX_CODE)
+        ));
+    }
+}

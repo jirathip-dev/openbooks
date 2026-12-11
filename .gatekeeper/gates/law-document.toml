@@ -1,0 +1,9 @@
+about = "DocumentState transitions allow only Draft->Approved, Draft->Discarded and Approved->Void with absorbing terminal states, and SaleKind signs match credit vs debit"
+fix = "fix DocumentState or SaleKind in crates/openbooks-core/src/document.rs to satisfy the counterexample Kani printed"
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness document::proofs::document_lifecycle_and_sale_kind_laws"
+setup = ["rust"]
+paths = ["crates/openbooks-core/src/document.rs", "Cargo.toml", "Cargo.lock", ".gatekeeper/gates/law-document.toml"]
+budget_secs = 300
+
+[law]
+holds = ["crates/openbooks-core/src/document.rs"]

@@ -1,0 +1,10 @@
+about = "fast-check property-based tests for pure web accounting, money formatting/parsing, totals and validation"
+fix = "fix the failing property test in web/test/props.test.ts"
+budget_secs = 60
+setup = ["node"]
+paths = ["web/**", "package.json", "package-lock.json", "ci/web-install.sh", ".gatekeeper/gates/web-test.toml"]
+run = """
+set -e
+sh ci/web-install.sh
+node --no-warnings --test web/test/props.test.ts
+"""

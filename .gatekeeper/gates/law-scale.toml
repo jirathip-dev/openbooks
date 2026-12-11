@@ -1,0 +1,9 @@
+about = "div_round rounds half away from zero with odd symmetry and overflow refusal, and Rate::from_e8 accepts strictly positive rates only"
+fix = "fix div_round or Rate::from_e8 in crates/openbooks-core/src/scale.rs to satisfy the counterexample Kani printed"
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness scale::proofs::div_round_and_rate_laws"
+setup = ["rust"]
+paths = ["crates/openbooks-core/src/scale.rs", "Cargo.toml", "Cargo.lock", ".gatekeeper/gates/law-scale.toml"]
+budget_secs = 300
+
+[law]
+holds = ["crates/openbooks-core/src/scale.rs"]

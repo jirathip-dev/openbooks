@@ -206,8 +206,8 @@ pub async fn lines(db: &mut PgConnection, org: OrgId, number: &str) -> Result<Ve
 /// The lines with each amount and base value turned to its negative, as a reversal posts them.
 pub fn negated(mut lines: Vec<Line>) -> Result<Vec<Line>, Refusal> {
     for line in &mut lines {
-        line.amount = line.amount.checked_neg().ok_or(Refusal::OVERFLOW)?;
-        line.base = line.base.checked_neg().ok_or(Refusal::OVERFLOW)?;
+        line.amount = openbooks_core::negate_minor(line.amount)?;
+        line.base = openbooks_core::negate_minor(line.base)?;
     }
     Ok(lines)
 }

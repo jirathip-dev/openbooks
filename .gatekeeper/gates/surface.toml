@@ -4,6 +4,24 @@ budget_secs = 180
 cache = false
 platform = "linux"
 setup = ["rust", "node"]
+paths = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "crates/*/Cargo.toml",
+  "crates/*/src/**",
+  "packs/*/Cargo.toml",
+  "packs/*/src/**",
+  "web/package.json",
+  "web/tsconfig.json",
+  "web/src/**",
+  "packs/*/web/package.json",
+  "packs/*/web/tsconfig.json",
+  "packs/*/web/src/**",
+  "surface/**",
+  ".gatekeeper/surface.sh",
+  ".gatekeeper/surface.jq",
+  ".gatekeeper/gates/surface.toml",
+]
 
 [[step]]
 run = "sh .gatekeeper/surface.sh"

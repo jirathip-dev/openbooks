@@ -86,7 +86,7 @@ async fn found(db: &mut PgConnection, org: OrgId, id: DocumentId) -> Result<Sale
 
 async fn draft(db: &mut PgConnection, org: OrgId, id: DocumentId) -> Result<SaleDocument, Error> {
     let found = found(db, org, id).await?;
-    if found.state == DocumentState::Draft {
+    if found.state.can_edit() {
         Ok(found)
     } else {
         Err(Rule::NOT_DRAFT.broken_by(id.get()))
@@ -175,32 +175,37 @@ async fn reckon(
     let base = org::base_currency(db, org).await?.ok_or(Refusal::BAD_ID)?;
     let taxed = taxed(db, org, sale, Currency::new(&base, 0)?).await?;
     let reckoned = tax.document_tax(&taxed)?;
-    let sign = found.kind.sign();
-    let mut total = taxed.taxable(None)?;
-    let mut lines = Vec::with_capacity(sale.lines.len() + reckoned.len() + 1);
+    let line_amounts: Vec<i64> = sale.lines.iter().map(|l| l.amount).collect();
+    let tax_amounts: Vec<i64> = reckoned.iter().map(|t| t.tax.minor()).collect();
+    let signed = openbooks_core::sale_posting_legs(found.kind, &line_amounts, &tax_amounts)?;
+    let receivable_minor = signed.first().copied().ok_or(Refusal::OVERFLOW)?;
+    let total = found
+        .kind
+        .sign()
+        .checked_mul(receivable_minor)
+        .ok_or(Refusal::OVERFLOW)?;
+    within_open(db, org, found, total).await?;
+    let receivable = role_account(db, org, "receivables", sale.date).await?;
+    let mut lines = Vec::with_capacity(signed.len());
+    lines.push(leg(
+        receivable,
+        Some(sale.contact.clone()),
+        &base,
+        receivable_minor,
+        [None, None, None],
+    ));
+    let mut rest = signed.iter().skip(1).copied();
     for l in &sale.lines {
-        lines.push(leg(
-            l.account.clone(),
-            None,
-            &base,
-            -sign * l.amount,
-            l.dimensions.clone(),
-        ));
+        let minor = rest.next().ok_or(Refusal::OVERFLOW)?;
+        lines.push(leg(l.account.clone(), None, &base, minor, l.dimensions.clone()));
     }
     for t in &reckoned {
         let code = tax.added().iter().find(|c| c.code == t.code);
         let due = code.ok_or(Refusal::UNKNOWN_TAX_CODE)?.due;
         let account = role_account(db, org, tax_role(due), sale.date).await?;
-        total = total.checked_add(t.tax)?;
-        lines.push(leg(account, None, &base, -sign * t.tax.minor(), [None, None, None]));
+        let minor = rest.next().ok_or(Refusal::OVERFLOW)?;
+        lines.push(leg(account, None, &base, minor, [None, None, None]));
     }
-    within_open(db, org, found, total.minor()).await?;
-    let receivable = role_account(db, org, "receivables", sale.date).await?;
-    let contact = Some(sale.contact.clone());
-    lines.insert(
-        0,
-        leg(receivable, contact, &base, sign * total.minor(), [None, None, None]),
-    );
     let posting = Posting {
         book: BookKind::Sales,
         date: sale.date,
@@ -232,7 +237,10 @@ async fn approve(db: &mut PgConnection, org: OrgId, tax: &dyn TaxPack, id: Docum
 
 async fn void(db: &mut PgConnection, org: OrgId, id: DocumentId, on: Date) -> Result<String, Error> {
     let found = found(db, org, id).await?;
-    let (DocumentState::Approved, Some(number)) = (found.state, found.number) else {
+    let (Some(next), Some(number)) = (
+        found.state.transition(openbooks_core::DocumentAction::Void),
+        found.number,
+    ) else {
         return Err(Rule::NOT_APPROVED.broken_by(id.get()));
     };
     if sales::noted(db, org, id).await? {
@@ -245,7 +253,7 @@ async fn void(db: &mut PgConnection, org: OrgId, id: DocumentId, on: Date) -> Re
         ..Source::default()
     };
     entries::post(db, org, checked.posting(), &reversal, from).await?;
-    documents::set_state(db, org, id, DocumentState::Void).await?;
+    documents::set_state(db, org, id, next).await?;
     Ok(reversal)
 }
 

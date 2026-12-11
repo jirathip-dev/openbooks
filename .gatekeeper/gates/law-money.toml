@@ -1,0 +1,14 @@
+about = "Money isolates currencies, refuses integer overflow, enforces Valued::at self-rate, and Money::allocate conserves minor units within one minor unit per line"
+fix = "fix Money or Valued arithmetic/allocation in crates/openbooks-core/src/money.rs to satisfy the counterexample Kani printed"
+setup = ["rust"]
+paths = ["crates/openbooks-core/src/money.rs", "crates/openbooks-core/src/scale.rs", "Cargo.toml", "Cargo.lock", ".gatekeeper/gates/law-money.toml"]
+budget_secs = 300
+
+[law]
+holds = ["crates/openbooks-core/src/money.rs"]
+
+[[step]]
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness money::proofs::arithmetic_and_valued_laws"
+
+[[step]]
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness money::proofs::allocation_conservation_laws"

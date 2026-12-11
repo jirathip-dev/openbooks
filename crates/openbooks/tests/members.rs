@@ -3,7 +3,7 @@ use openbooks_core::Role;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-mod common;
+use super::common;
 
 use common::{Res, audits, books, email, person};
 

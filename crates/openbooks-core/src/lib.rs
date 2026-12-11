@@ -1,4 +1,5 @@
 mod access;
+mod balance;
 mod book;
 mod chart;
 mod contact;
@@ -16,6 +17,7 @@ mod tax;
 mod token;
 
 pub use access::*;
+pub use balance::*;
 pub use book::*;
 pub use chart::*;
 pub use contact::*;

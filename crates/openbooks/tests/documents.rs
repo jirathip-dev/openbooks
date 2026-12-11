@@ -5,7 +5,7 @@ use openbooks_core::{BookKind, ContactKind, Date, DocumentId, DocumentState, Org
 use serde_json::{Value, json};
 use sqlx::{PgPool, query_scalar, raw_sql};
 
-mod common;
+use super::common;
 
 use common::{Res, books, chart, ties};
 

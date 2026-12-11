@@ -1,0 +1,9 @@
+about = "Document::taxable conserves line totals with overflow and currency safety, partitions disjoint tax codes, and Document::only and NoTax refuse unknown codes"
+fix = "fix Document::taxable, Document::only or NoTax in crates/openbooks-core/src/tax.rs to satisfy the counterexample Kani printed"
+run = "{tool:kani} kani -p openbooks-core --lib --exact --harness tax::proofs::document_taxable_and_code_laws"
+setup = ["rust"]
+paths = ["crates/openbooks-core/src/tax.rs", "crates/openbooks-core/src/money.rs", "crates/openbooks-core/src/scale.rs", "Cargo.toml", "Cargo.lock", ".gatekeeper/gates/law-tax.toml"]
+budget_secs = 300
+
+[law]
+holds = ["crates/openbooks-core/src/tax.rs"]

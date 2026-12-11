@@ -85,17 +85,15 @@ async fn closing_posting(db: &mut PgConnection, org: OrgId, year: u16, last: Dat
         base: base_minor,
         dimensions,
     };
-    let mut carried: i64 = 0;
-    let mut lines = Vec::with_capacity(results.len() + 1);
-    for r in results {
-        carried = carried.checked_add(r.base).ok_or(Refusal::OVERFLOW)?;
-        lines.push(line(
-            r.account,
-            r.base.checked_neg().ok_or(Refusal::OVERFLOW)?,
-            r.dimensions,
-        ));
+    let amounts: Vec<i64> = results.iter().map(|r| r.base).collect();
+    let closed = openbooks_core::closing_legs(&amounts)?;
+    let mut lines = Vec::with_capacity(closed.len());
+    for (r, base_minor) in results.into_iter().zip(&closed) {
+        lines.push(line(r.account, *base_minor, r.dimensions));
     }
-    lines.push(line(retained.account, carried, [None, None, None]));
+    if let Some(&carried) = closed.last() {
+        lines.push(line(retained.account, carried, [None, None, None]));
+    }
     Ok(Some(Posting {
         book: BookKind::General,
         date: last,
